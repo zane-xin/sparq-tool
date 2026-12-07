@@ -469,15 +469,15 @@ release/
 `sparq-tool` 不负责生产插件安装、更新、卸载、启停或重启，也不保存宿主 Session、CSRF 或部署授权。开发者完成构建和发布后，由运行中的 Sparq Admin 或本地宿主命令管理部署：
 
 ```bash
-sparq plugin status
-sparq plugin enable <code>
-sparq plugin disable <code>
-sparq plugin start <code>
-sparq plugin stop <code>
-sparq plugin restart <code>
+sparq plugin:status
+sparq plugin:enable <code>
+sparq plugin:disable <code>
+sparq plugin:start <code>
+sparq plugin:stop <code>
+sparq plugin:restart <code>
 ```
 
-宿主负责下载授权 Artifact、事务更新、Unix Socket 进程管理、生命周期 revision、权限和审计。`enable/disable` 修改持久期望状态，`start/stop/restart` 只管理 Managed Runtime 当前实例。`sparq plugin` 连接运行中的 `run/sparq.sock` 执行本机控制；Windows 或不支持 Unix Socket 时使用包含随机控制令牌的 loopback TCP endpoint 文件。恢复旧版本时重新下载目标 Artifact，不从 `sparq-tool` 或插件目录读取历史版本。
+宿主负责下载授权 Artifact、事务更新、Unix Socket 进程管理、生命周期 revision、权限和审计。`enable/disable` 修改持久期望状态，`start/stop/restart` 只管理 Managed Runtime 当前实例。这些宿主命令连接运行中的 `run/sparq.sock` 执行本机控制；Windows 或不支持 Unix Socket 时使用包含随机控制令牌的 loopback TCP endpoint 文件。恢复旧版本时重新下载目标 Artifact，不从 `sparq-tool` 或插件目录读取历史版本。
 
 ### 3.10 主题交付与安装
 

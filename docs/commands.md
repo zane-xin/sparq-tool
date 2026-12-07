@@ -685,12 +685,12 @@ sparq-tool theme publish ./my-theme --keep-version -m "主题发布联调"
 ### 插件部署
 
 ```bash
-sparq plugin status
-sparq plugin enable <code>
-sparq plugin disable <code>
-sparq plugin start <code>
-sparq plugin stop <code>
-sparq plugin restart <code>
+sparq plugin:status
+sparq plugin:enable <code>
+sparq plugin:disable <code>
+sparq plugin:start <code>
+sparq plugin:stop <code>
+sparq plugin:restart <code>
 ```
 
 `sparq-tool` 不负责生产插件部署。安装、更新、卸载由 Sparq Admin 处理；`enable/disable` 修改宿主持久期望状态，`start/stop/restart` 只管理 Managed Runtime 当前实例。
