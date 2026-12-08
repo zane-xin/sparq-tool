@@ -135,6 +135,7 @@ type MenuItemContributionManifest struct {
 	Type                  menuprotocol.ItemType `json:"type" yaml:"type"`
 	Title                 string                `json:"title" yaml:"title"`
 	Icon                  string                `json:"icon,omitempty" yaml:"icon,omitempty"`
+	BadgeKey              string                `json:"badge_key,omitempty" yaml:"badge_key,omitempty"`
 	Sort                  int64                 `json:"sort" yaml:"sort"`
 	Visible               bool                  `json:"visible" yaml:"visible"`
 	Enabled               bool                  `json:"enabled" yaml:"enabled"`
@@ -418,7 +419,7 @@ func (input ContributionManifest) protocolManifest() (plugin.ContributionManifes
 			return plugin.ContributionManifest{}, fmt.Errorf("编码菜单 %s entry_payload: %w", item.Code, err)
 		}
 		output.Menus = append(output.Menus, menuprotocol.ItemContribution{
-			Code: item.Code, ParentCode: item.ParentCode, Type: item.Type, Title: item.Title, Icon: item.Icon,
+			Code: item.Code, ParentCode: item.ParentCode, Type: item.Type, Title: item.Title, Icon: item.Icon, BadgeKey: item.BadgeKey,
 			Sort: item.Sort, Visible: item.Visible, Enabled: item.Enabled, EntryCode: item.EntryCode,
 			EntryPayload: payload, FeatureCode: item.FeatureCode, EntryPermissionAction: item.EntryPermissionAction,
 		})

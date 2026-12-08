@@ -871,6 +871,7 @@ spec:
       - code: admin.reports
         type: page
         title: Reports
+        badge_key: notification.unread
         sort: 30
         visible: true
         enabled: true
@@ -900,10 +901,16 @@ spec:
 	if payload := string(protocolManifest.Contributions.Menus[0].EntryPayload); payload != `{"view":"summary"}` {
 		t.Fatalf("entry payload = %q", payload)
 	}
+	if key := protocolManifest.Contributions.Menus[0].BadgeKey; key != "notification.unread" {
+		t.Fatalf("menu badge_key = %q", key)
+	}
 	if len(protocolManifest.Contributions.SchemaResources) != 1 ||
-		protocolManifest.Contributions.SchemaResources[0].Resource != "reports.tag" ||
-		string(protocolManifest.Contributions.SchemaResources[0].Schema) != `{"name":"tag","title":"Tag"}` {
+		protocolManifest.Contributions.SchemaResources[0].Resource != "reports.tag" {
 		t.Fatalf("schema resources = %#v", protocolManifest.Contributions.SchemaResources)
+	}
+	schema := protocolManifest.Contributions.SchemaResources[0].Schema.Clone()
+	if err := schema.Canonicalize(); err != nil || schema.String() != `{"name":"tag","title":"Tag"}` {
+		t.Fatalf("schema = %s, error = %v", schema, err)
 	}
 	if len(protocolManifest.Capabilities) != 1 || protocolManifest.Capabilities[0].Kind != "dashboard-widget" ||
 		protocolManifest.Capabilities[0].Entry != "summary" || len(protocolManifest.Capabilities[0].RequiredPermissions) != 1 {
