@@ -367,7 +367,7 @@ sparq-frontend/packages/public/captcha-runtime
 
 - `--target`：指定 `os/arch`，可以重复传入；默认当前平台，`--target all` 构建六个正式支持的平台。Admin 与平台无关，只构建一次。
 - `--version`：写入 Runtime 版本和默认官方更新策略，默认 `dev`。
-- `--tags`：传给 Go 组件的构建标签，默认 `production`，包含 MySQL 和 PostgreSQL，排除 SQLite；`--tags ""` 显式构建开发版本。自定义生产标签使用 `--tags production,custom`。
+- `--tags`：传给 Go 组件的构建标签，默认 `production`；内置的 MySQL、PostgreSQL 和 SQLite 驱动不受该标签影响。`--tags ""` 不传构建标签，自定义生产标签使用 `--tags production,custom`。
 - `--debug`：保留 Go 调试符号、关闭优化与内联，并让 Admin 关闭压缩、生成 source map。默认构建使用 `-trimpath` 和 `-s -w -buildid=` 缩小二进制。
 - `--upload`：根据配置生成正式更新发行矩阵并上传 Website，要求配置声明完整的 Runtime、Updater 和 Admin。
 
@@ -417,7 +417,7 @@ frontend:
   output: dist
 ```
 
-没有配置时，有 `go.mod` 就启用 Go 阶段，有 `cmd/<code>` 才构建 Remote Runner，有 `frontend/package.json` 就启用前端阶段。`go.test_tags` 只传给 `go test`，默认不加标签，保留 SQLite、MySQL 和 PostgreSQL 测试支持。`go.tags` 传给 Remote Runner 及跨平台发布构建，默认 `production`；本地调试可显式设置 `tags: ""`，生产扩展标签使用 `tags: production,custom`。`production` 与运行环境、版本号及优化选项独立，旧的数据库专用标签已移除。`go.optimization` 默认是 `size`，会为 Remote Runner 加入 `-trimpath` 和 `-ldflags "-s -w"`；设置为 `debug` 时保留 Go 默认调试信息。其他值会在构建前被拒绝。包管理器只支持 `pnpm` 和 `npm`，按显式配置、`packageManager` 字段或锁文件判断；工具不会自动安装依赖。
+没有配置时，有 `go.mod` 就启用 Go 阶段，有 `cmd/<code>` 才构建 Remote Runner，有 `frontend/package.json` 就启用前端阶段。`go.test_tags` 只传给 `go test`，默认不加标签。`go.tags` 传给 Remote Runner 及跨平台发布构建，默认 `production`；本地调试可显式设置 `tags: ""`，生产扩展标签使用 `tags: production,custom`。内置的 SQLite、MySQL 和 PostgreSQL 驱动始终参与构建；`production` 与运行环境、版本号及优化选项独立。`go.optimization` 默认是 `size`，会为 Remote Runner 加入 `-trimpath` 和 `-ldflags "-s -w"`；设置为 `debug` 时保留 Go 默认调试信息。其他值会在构建前被拒绝。包管理器只支持 `pnpm` 和 `npm`，按显式配置、`packageManager` 字段或锁文件判断；工具不会自动安装依赖。
 
 ### doctor
 
