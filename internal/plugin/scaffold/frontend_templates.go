@@ -10,11 +10,11 @@ const frontendPackageTemplate = `{
         "build": "vue-tsc --noEmit && vite build"
     },
     "dependencies": {
-        "@sparqjs/plugin-sdk": "^0.2.2",
+        "@sparqjs/plugin-sdk": "^0.5.0",
         "vue": "^3.5.35"
     },
     "devDependencies": {
-        "@sparqjs/vite-plugin": "^0.2.2",
+        "@sparqjs/vite-plugin": "^0.5.0",
         "@vitejs/plugin-vue": "^6.0.0",
         "sass": "^1.101.0",
         "typescript": "^5.0.0",
