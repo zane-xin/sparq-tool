@@ -252,7 +252,7 @@ func TestInitPluginHTTPCreatesStaticDevelopmentExample(t *testing.T) {
 	assertPathNotExists(t, target, "sparq.dev.yaml")
 	assertFileContains(t, target, DevExampleFileName, "id: your-plugin-code")
 	assertFileContains(t, target, DevExampleFileName, "所有相对路径均以当前配置文件所在目录为基准")
-	assertFileExcludes(t, target, DevExampleFileName, "sparq-kernel", "sparq-protocol", "../../bin/sparq-tool")
+	assertFileExcludes(t, target, DevExampleFileName, "../../sparq-app", "../../packages/sparq-protocol", "../../bin/sparq-tool")
 }
 
 func TestInitPluginCopiesSameDevelopmentExampleForEveryHTTPPlugin(t *testing.T) {

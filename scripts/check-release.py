@@ -31,7 +31,7 @@ def check_dependencies():
         path, version = item["Path"], item["Version"]
         if "sparq-plugins-" in path:
             errors.append(f"公开产品不能依赖内部插件：{path}")
-        if path.startswith("github.com/zane-xin/sparq") and (version == "v0.0.0" or not SEMVER.fullmatch(version) or re.search(r"\d{14}-[0-9a-f]+$", version)):
+        if path.startswith("github.com/zane-xin/sparq-platform") and (version == "v0.0.0" or not SEMVER.fullmatch(version) or re.search(r"\d{14}-[0-9a-f]+$", version)):
             errors.append(f"{path} 使用占位或非 release 版本 {version}；请先发布依赖仓库 tag，再以 GOWORK=off go get 更新 go.mod/go.sum")
     for item in config.get("Replace") or []:
         if not item["New"].get("Version"):

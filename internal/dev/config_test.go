@@ -41,7 +41,7 @@ plugin:
     SPARQ_DATABASE_DSN: ./storage/sparq.sqlite
   reload:
     enabled: true
-    paths: [., ../../sparq-kernel]
+    paths: [., ../../sparq]
     extensions: [go]
     files: [go.mod]
     exclude: [frontend, storage]

@@ -310,7 +310,7 @@ plugin:
     enabled: true
     paths:
       - .
-      - ../../sparq-kernel
+      - ../../sparq
       - ../../sparq-protocol
     extensions: [.go]
     files: [go.mod, go.sum]
