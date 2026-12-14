@@ -44,6 +44,10 @@ func Execute(plan Plan) (ExecutionResult, error) {
 	if err != nil {
 		return ExecutionResult{}, rollbackAfterFailure(plan, err, nil)
 	}
+	// 新进程可能在 Start 返回前就完成确认。先交接事务写入权，避免覆盖它写入的 completed。
+	if err := persistTransaction(plan, protocolrelease.UpdateStatusConfirming, nil); err != nil {
+		return ExecutionResult{}, rollbackAfterFailure(plan, err, nil)
+	}
 	command := exec.Command(plan.Process.ExecutablePath, plan.Process.Arguments...)
 	command.Dir = plan.WorkingDir
 	command.Env = os.Environ()
@@ -53,18 +57,19 @@ func Execute(plan Plan) (ExecutionResult, error) {
 	if err := command.Start(); err != nil {
 		return ExecutionResult{}, rollbackAfterFailure(plan, fmt.Errorf("start new runtime: %w", err), nil)
 	}
-	if err := persistTransaction(plan, protocolrelease.UpdateStatusConfirming, nil); err != nil {
-		_ = command.Process.Kill()
-		return ExecutionResult{}, rollbackAfterFailure(plan, err, nil)
-	}
 	waitResult := make(chan error, 1)
 	go func() { waitResult <- command.Wait() }()
 	if err := waitForConfirmation(plan, waitResult, time.Duration(plan.Process.ConfirmationTimeoutSeconds)*time.Second); err != nil {
 		stopErr := command.Process.Kill()
-		select {
-		case <-waitResult:
-		case <-time.After(5 * time.Second):
-			stopErr = errors.Join(stopErr, fmt.Errorf("new runtime did not exit after termination"))
+		if errors.Is(stopErr, os.ErrProcessDone) {
+			// 新宿主主动退出时，确认循环已消费 Wait 结果，再等一次会误报终止超时。
+			stopErr = nil
+		} else {
+			select {
+			case <-waitResult:
+			case <-time.After(5 * time.Second):
+				stopErr = errors.Join(stopErr, fmt.Errorf("new runtime did not exit after termination"))
+			}
 		}
 		return ExecutionResult{}, rollbackAfterFailure(plan, err, stopErr)
 	}
