@@ -277,7 +277,7 @@ sparq-tool dev --file path/to/sparq.dev.yaml --dry-run
 
 ~~~text
 可选启动宿主 app
-  -> 等待宿主健康检查
+  -> 等待宿主就绪检查
   -> 可选执行插件热更新首次构建检查
   -> 启动插件后端并注入 Remote Runner 环境变量
   -> 等待插件健康检查
@@ -285,6 +285,8 @@ sparq-tool dev --file path/to/sparq.dev.yaml --dry-run
   -> 启动插件前端并注入 VITE 环境变量
   -> 宿主或前端退出、或 Ctrl+C 时停止本次启动的进程并撤销 token
 ~~~
+
+`app.health` 指向宿主的就绪路径，默认使用 `/__readyz__`。使用旧配置时请将等待宿主的 `/__healthz__` 改为就绪路径，否则宿主恢复期间可能提前启动插件。自定义宿主可填写自己的就绪路径。插件和前端各自的 `health` 独立配置。工具主动启动的宿主进程组有 35 秒优雅退出时间。
 
 配置示例：
 
@@ -294,7 +296,7 @@ app:
   cwd: .
   endpoint: http://127.0.0.1:19090
   dev_secret: local-sparq-development-token-secret-32-bytes
-  health: /__healthz__
+  health: /__readyz__
   timeout: 30s
 
 plugin:

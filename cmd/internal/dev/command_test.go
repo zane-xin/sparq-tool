@@ -14,7 +14,7 @@ func TestAppDryRunWithAdmin(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SPARQ_HOME", root)
 	for name, contents := range map[string]string{
-		"watch.yaml": "run:\n  command: go run .\nhealth:\n  url: http://127.0.0.1:19090\n  path: /__healthz__\n",
+		"watch.yaml": "run:\n  command: go run .\nhealth:\n  url: http://127.0.0.1:19090\n  path: /__readyz__\n",
 		"sparq.dev.yaml": `backend:
   watch_file: watch.yaml
 admin:
@@ -41,7 +41,7 @@ frontend:
 		"Admin Shell工作目录: " + root,
 		"Admin Shell地址: http://127.0.0.1:5188",
 		"Admin API 代理: http://127.0.0.1:19090",
-		"应用后端健康检查: http://127.0.0.1:19090/__healthz__",
+		"应用后端健康检查: http://127.0.0.1:19090/__readyz__",
 		"应用前端: 已按配置跳过",
 		"启动顺序: 应用后端 -> 应用后端健康检查 -> Admin Shell -> 前端就绪检查",
 	} {

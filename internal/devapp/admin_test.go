@@ -23,7 +23,7 @@ run:
   command: go run ./cmd/app
 health:
   url: http://127.0.0.1:19090
-  path: /__healthz__
+  path: /__readyz__
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}

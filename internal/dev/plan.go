@@ -60,7 +60,7 @@ func NewPlan(config Config, options Options) Plan {
 	plan := Plan{
 		BaseDir:            config.baseDir,
 		AppEndpoint:        config.App.Endpoint,
-		AppHealthPath:      defaultString(config.App.Health, "/__healthz__"),
+		AppHealthPath:      defaultString(config.App.Health, "/__readyz__"),
 		AppCommand:         config.App.Command,
 		AppCWD:             config.App.CWD,
 		AppDevSecret:       config.App.DevSecret,

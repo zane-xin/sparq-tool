@@ -11,8 +11,8 @@ app:
   endpoint: http://127.0.0.1:19090
   # 前端联调使用的开发令牌密钥；必须与宿主 dev.token_secret 一致，且至少 32 字节。
   dev_secret: replace-with-host-dev-token-secret
-  # 宿主健康检查路径。
-  health: /__healthz__
+  # 宿主就绪检查路径。
+  health: /__readyz__
   # 等待宿主就绪的最长时间。
   timeout: 60s
 

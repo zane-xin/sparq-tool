@@ -166,7 +166,9 @@ func run(ctx context.Context, plan Plan, streams Streams, backendReady backendRe
 	if plan.AppCommand != "" {
 		process, err := watch.StartProcess(watch.Command{
 			Name: plan.AppCommand, Command: plan.AppCommand, CWD: plan.AppCWD,
-			Stdin: streams.Stdin, Stdout: streams.Stdout, Stderr: streams.Stderr,
+			// 宿主默认允许 30 秒排空资源，进程组回收应晚于宿主自己的关闭期限。
+			GraceTimeout: 35 * time.Second,
+			Stdin:        streams.Stdin, Stdout: streams.Stdout, Stderr: streams.Stderr,
 		})
 		if err != nil {
 			return err
@@ -175,7 +177,7 @@ func run(ctx context.Context, plan Plan, streams Streams, backendReady backendRe
 		monitorProcess(exits, process)
 	}
 	if err := waitHealthWithExits(runContext, plan.AppEndpoint, plan.AppHealthPath, plan.AppTimeout.Duration(), exits, nil); err != nil {
-		return fmt.Errorf("等待宿主健康检查失败: %w", err)
+		return fmt.Errorf("等待宿主就绪失败: %w", err)
 	}
 	initialBuildComplete := false
 	if plan.AppDevSecret != "" && plan.ReloadEnabled {

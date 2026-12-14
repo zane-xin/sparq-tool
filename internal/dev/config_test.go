@@ -26,7 +26,7 @@ app:
   cwd: ..
   endpoint: http://127.0.0.1:8080
   dev_secret: 0123456789abcdef0123456789abcdef
-  health: /__healthz__
+  health: /__readyz__
   timeout: 20s
 plugin:
   id: cms
@@ -113,7 +113,7 @@ func TestPlanRejectsMissingReloadPath(t *testing.T) {
 		PluginCommand:    "go run ./cmd/cms",
 		PluginSecret:     "0123456789abcdef0123456789abcdef",
 		ManifestPath:     manifestPath,
-		AppHealthPath:    "/__healthz__",
+		AppHealthPath:    "/__readyz__",
 		PluginHealthPath: "/healthz",
 		AppTimeout:       newDuration("", time.Second),
 		PluginTimeout:    newDuration("", time.Second),
@@ -149,7 +149,7 @@ func TestNewPlanResolvesPathsAndDefaults(t *testing.T) {
 	if plan.PluginCWD != filepath.Join(baseDir, "plugin") || plan.ManifestPath != filepath.Join(baseDir, "plugin", "plugin.yaml") {
 		t.Fatalf("unexpected resolved paths: %+v", plan)
 	}
-	if plan.AppHealthPath != "/__healthz__" || plan.PluginHealthPath != "/healthz" {
+	if plan.AppHealthPath != "/__readyz__" || plan.PluginHealthPath != "/healthz" {
 		t.Fatalf("unexpected health defaults: %+v", plan)
 	}
 	if plan.PluginComponent != "backend" {
@@ -175,7 +175,7 @@ func TestPlanRejectsInvalidTimeoutAndRequiresManifest(t *testing.T) {
 		PluginCommand:    "go run ./cmd/cms",
 		PluginSecret:     "0123456789abcdef0123456789abcdef",
 		ManifestPath:     filepath.Join(t.TempDir(), "missing.yaml"),
-		AppHealthPath:    "/__healthz__",
+		AppHealthPath:    "/__readyz__",
 		PluginHealthPath: "/healthz",
 		AppTimeout:       newDuration("not-a-duration", time.Second),
 		PluginTimeout:    newDuration("", time.Second),
@@ -430,7 +430,7 @@ func TestPlanRejectsNonHTTPFrontendRoot(t *testing.T) {
 	plan.PluginSecret = "0123456789abcdef0123456789abcdef"
 	plan.AppDevSecret = "0123456789abcdef0123456789abcdef"
 	plan.ManifestPath = manifestPath
-	plan.AppHealthPath = "/__healthz__"
+	plan.AppHealthPath = "/__readyz__"
 	plan.PluginHealthPath = "/healthz"
 	plan.AppTimeout = newDuration("", time.Second)
 	plan.PluginTimeout = newDuration("", time.Second)
@@ -452,7 +452,7 @@ func TestPlanAcceptsExplicitFrontendRootFromComposedManifest(t *testing.T) {
 		PluginSecret:     "0123456789abcdef0123456789abcdef",
 		AppDevSecret:     "0123456789abcdef0123456789abcdef",
 		ManifestPath:     manifestPath,
-		AppHealthPath:    "/__healthz__",
+		AppHealthPath:    "/__readyz__",
 		PluginHealthPath: "/healthz",
 		AppTimeout:       newDuration("", time.Second),
 		PluginTimeout:    newDuration("", time.Second),
