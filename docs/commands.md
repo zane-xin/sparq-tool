@@ -338,7 +338,9 @@ sparq-tool local sync [workspace-root]
 
 默认壳通过统一 Reconciler 从唯一 PluginRegistry 的完整快照同步 Builtin、Local 和 Remote 插件状态。Event Consumer 与 Contribution 都按快照对账；Contribution 在首个有效实例出现时 Enable，Manifest 升级时 Upgrade，最后一个有效实例消失时 Missing。
 
-插件不需要 `/local` 适配 package，也不通过自身 `init()` 修改全局目录。生成文件只声明当前 App 的 Package 列表，入口通过 `sparq.WithPluginPackages` 显式传入。PluginHost 创建 Registration Draft、调用共用的 `Register`，并接管必需的 `plugin.Instance`；Provider、Route 和 Event Consumer 作为一个完整 Registration 原子提交。官方插件没有公开发布版本，本地源码模块由 `go.work use` 绑定；不要在 `sparq-app/go.mod` 中为它们添加无法解析的 `v0.0.0` 依赖。当前 `local sync` 只读取 `go.work`，不自动执行 `go work use`、`go work edit`、`go mod tidy` 或 `go work sync`。
+插件不需要 `/local` 适配 package，也不通过自身 `init()` 修改全局目录。生成文件只声明当前应用的协议包清单。应用入口从 `github.com/zane-xin/sparq-platform/plugin/package` 导入 `pluginpackage`，再把 `platform.WithPlugins(pluginpackage.Locals(sparqPluginPackages...)...)` 传给 `platform.Default`。第一次调用 `platform.WithPlugins` 会替换默认可选清单。若需要保留组织与站点插件，先传入 `platform.WithPlugins(organization.Package(), site.Package())`，再追加本地插件。
+
+PluginHost 创建 Registration Draft、调用共用的 `Register`，并接管必需的 `plugin.Instance`；Provider、Route 和 Event Consumer 作为一个完整 Registration 原子提交。官方插件没有公开发布版本，本地源码模块由 `go.work use` 绑定；不要在 `sparq-app/go.mod` 中为它们添加无法解析的 `v0.0.0` 依赖。当前 `local sync` 只读取 `go.work`，不自动执行 `go work use`、`go work edit`、`go mod tidy` 或 `go work sync`。
 
 ### build app
 
