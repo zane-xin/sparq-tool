@@ -684,16 +684,16 @@ sparq-tool/
 - `dev app` 只用于本地进程编排，暂不扩展为部署、环境管理或复杂 DevOps 平台。
 - 当前不实现市场购买、Kubernetes 部署、远程 SSH、蓝绿发布或滚动发布。
 
-## 单仓构建与发布
+## 独立验证
 
-当前目录可独立建立 Git 仓库，Go module 路径保持不变。`make test` 和 `make build` 可用于本地开发；`make check-release` 始终使用 `GOWORK=off` 验证正式依赖、测试、静态检查和构建。
+在模块根目录执行以下命令，可按 CI 使用的方式验证当前 `go.mod` 和 `go.sum`。
 
 ```sh
-make check-release
-make release VERSION=0.1.0
+GOWORK=off go mod verify
+GOWORK=off go test ./...
+GOWORK=off go vet ./...
+GOWORK=off go build ./...
 ```
-
-依赖中的 `v0.0.0` 是尚未发布的占位版本，需要在依赖仓库发布真实 tag 后执行 `GOWORK=off go get <module>@<version>` 更新 go.mod/go.sum。本地 replace 不允许进入正式发布。源码库的 release 仅执行发布门禁，之后由维护者提交并创建版本 tag；sparq-tool 额外生成包含 CLI 与 Updater 的平台归档及 SHA256。
 
 ### 前端共享模块与 SVG 图标
 
