@@ -38,7 +38,7 @@ plugin:
   health: /healthz
   secret: 0123456789abcdef0123456789abcdef
   env:
-    SPARQ_DATABASE_DSN: ./storage/sparq.sqlite
+    PLUGIN_LOG_LEVEL: debug
   reload:
     enabled: true
     paths: [., ../../sparq]
@@ -62,8 +62,8 @@ frontend:
 	if config.Plugin.Command != "go run ./cmd/cms" || config.Plugin.Secret == "" || config.Plugin.Component != "backend" {
 		t.Fatalf("unexpected plugin config: %#v", config)
 	}
-	if config.Plugin.Env["SPARQ_DATABASE_DSN"] != "./storage/sparq.sqlite" {
-		t.Fatalf("unexpected plugin database environment: %#v", config.Plugin.Env)
+	if config.Plugin.Env["PLUGIN_LOG_LEVEL"] != "debug" {
+		t.Fatalf("unexpected plugin environment: %#v", config.Plugin.Env)
 	}
 	if !config.Plugin.Reload.Enabled || config.Plugin.Reload.Debounce != "250ms" || len(config.Plugin.Reload.Paths) != 2 {
 		t.Fatalf("unexpected plugin reload config: %#v", config.Plugin.Reload)
