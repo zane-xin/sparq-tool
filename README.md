@@ -483,42 +483,60 @@ sparq plugin:restart <code>
 
 ### 3.10 主题交付与安装
 
-主题目录必须包含两份职责不同的清单：`template.yaml` 是 Website 上架与兼容性清单，`theme.yaml` 保存 Sparq 运行时主题身份、外观和终端能力。二者的 code 和 version 必须一致。
+主题目录必须包含两份职责不同的清单：`template.json` 是 Website 上架与兼容性清单，`theme.json` 保存 Sparq 运行时主题身份、外观和终端能力。二者的 code、name 和 version 必须一致。
 
 ```text
-template.yaml
-theme.yaml
+template.json
+theme.json
 cover.png            # 可选
 views/
 assets/
 ```
 
-```yaml
-# template.yaml
-apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.0.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
+`template.json`
+
+```json
+{
+    "apiVersion": "sparq.io/v1",
+    "kind": "Template",
+    "metadata": {
+        "id": "studio",
+        "code": "studio",
+        "version": "1.0.0",
+        "name": "Studio"
+    },
+    "sparq": {
+        "protocol": ">=0.1.0 <0.2.0"
+    }
+}
 ```
 
-```yaml
-# theme.yaml
-code: studio
-name: Studio
-version: 1.0.0
-appearance:
-  colorSchemes: [light, dark]
-  palette:
-    primary: "#2563EB"
-    accent: "#F97316"
-formFactors: [desktop, tablet, mobile]
+`theme.json`
+
+```json
+{
+    "code": "studio",
+    "name": "Studio",
+    "version": "1.0.0",
+    "appearance": {
+        "colorSchemes": [
+            "light",
+            "dark"
+        ],
+        "palette": {
+            "primary": "#2563EB",
+            "accent": "#F97316"
+        }
+    },
+    "formFactors": [
+        "desktop",
+        "tablet",
+        "mobile"
+    ]
+}
 ```
 
-`formFactors` 只能使用 `desktop`、`tablet`、`mobile`，`colorSchemes` 只能使用 `light`、`dark`，且 `palette.primary` 必须是 `#RRGGBB`。`theme.yaml` 不维护业务视图映射；业务 Resolver 返回稳定模板标识，宿主从当前主题的 `views/` 解析同名文件。Website 扫描并保存包内模板标识及终端、色彩能力等技术事实。主题分类、适用行业和风格标签属于平台运营资料，不写入主题包。
+`formFactors` 只能使用 `desktop`、`tablet`、`mobile`，`colorSchemes` 只能使用 `light`、`dark`，且 `palette.primary` 必须是 `#RRGGBB`。`theme.json` 不维护业务视图映射；业务 Resolver 返回稳定模板标识，宿主从当前主题的 `views/` 解析同名文件。Website 扫描并保存包内模板标识及终端、色彩能力等技术事实。主题分类、适用行业和风格标签属于平台运营资料，不写入主题包。
 
 发布与独立下载：
 
@@ -527,7 +545,7 @@ sparq-tool theme publish ./my-theme -m "首次发布"
 sparq-tool theme download studio --version latest --output ./downloads/
 ```
 
-`theme publish` 与插件发布使用相同的版本选择和中断恢复方式：交互终端默认递增 Patch，也支持 `--bump patch|minor|major`、`--version <semver>` 和 `--keep-version`。版本变化时同时更新 `template.yaml` 与 `theme.yaml`，随后按“准备发布版本、校验并打包主题、创建或恢复源码会话、完成提交并进入审核”四个阶段输出进度。
+`theme publish` 与插件发布使用相同的版本选择和中断恢复方式：交互终端默认递增 Patch，也支持 `--bump patch|minor|major`、`--version <semver>` 和 `--keep-version`。版本变化时同时更新 `template.json` 与 `theme.json`，随后按“准备发布版本、校验并打包主题、创建或恢复源码会话、完成提交并进入审核”四个阶段输出进度。
 
 `./my-theme` 表示自行准备的主题源码目录，须包含上述双清单、`views/` 和 `assets/`；以下下载和宿主管理示例假定主题 code 为 `studio`。
 
@@ -660,7 +678,7 @@ sparq-tool/
 
 - CLI 不再提供 `marketplace` 一级命令，线上资源按 `plugin` 和 `theme` 组织。
 - Website 内部仍保留 Marketplace 模块；CLI 的 `theme` 暂时映射到 API 的 `template` 类型。
-- 主题上传包必须是同时包含 `template.yaml` 和 `theme.yaml` 的可安装 ZIP；主题不进入构建器流程。
+- 主题上传包必须是同时包含 `template.json` 和 `theme.json` 的可安装 ZIP；主题不进入构建器流程。
 - `plugin publish/download` 是独立的发布申请或产物获取命令，不负责部署当前宿主。
 - Local 源码 Artifact 当前只返回 `rebuild_required`，不会在运行中的宿主内构建或替换自身二进制。
 - `dev app` 只用于本地进程编排，暂不扩展为部署、环境管理或复杂 DevOps 平台。

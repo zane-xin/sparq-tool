@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +18,6 @@ import (
 
 	protocolversion "github.com/zane-xin/sparq-protocol/protocol"
 	pluginmanifest "github.com/zane-xin/sparq-tool/internal/plugin/manifest"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -53,27 +53,30 @@ type Result struct {
 }
 
 type sourceManifest struct {
-	APIVersion string `yaml:"apiVersion"`
-	Kind       string `yaml:"kind"`
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
 	Metadata   struct {
-		ID      string `yaml:"id"`
-		Code    string `yaml:"code"`
-		Version string `yaml:"version"`
-	} `yaml:"metadata"`
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
+		Code        string `json:"code"`
+		Version     string `json:"version"`
+	} `json:"metadata"`
 	Sparq struct {
-		Protocol string `yaml:"protocol"`
-	} `yaml:"sparq"`
+		Protocol string `json:"protocol"`
+	} `json:"sparq"`
 }
 
 type runtimeManifest struct {
-	Code       string `yaml:"code"`
-	Name       string `yaml:"name"`
-	Version    string `yaml:"version"`
-	Appearance struct {
-		ColorSchemes []string          `yaml:"colorSchemes"`
-		Palette      map[string]string `yaml:"palette"`
-	} `yaml:"appearance"`
-	FormFactors []string `yaml:"formFactors"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
+	Appearance  struct {
+		ColorSchemes []string          `json:"colorSchemes"`
+		Palette      map[string]string `json:"palette"`
+	} `json:"appearance"`
+	FormFactors []string `json:"formFactors"`
 }
 
 func Create(options Options) (Result, error) {
@@ -140,23 +143,23 @@ func Create(options Options) (Result, error) {
 
 func loadManifests(root string) (sourceManifest, runtimeManifest, error) {
 	var source sourceManifest
-	if err := loadYAML(filepath.Join(root, "template.yaml"), &source); err != nil {
+	if err := loadJSON(filepath.Join(root, "template.json"), &source); err != nil {
 		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("主题上架清单无效: %w", err)
 	}
 	var runtime runtimeManifest
-	if err := loadYAML(filepath.Join(root, "theme.yaml"), &runtime); err != nil {
+	if err := loadJSON(filepath.Join(root, "theme.json"), &runtime); err != nil {
 		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("主题运行清单无效: %w", err)
 	}
 	_, versionErr := pluginmanifest.ParseVersion(source.Metadata.Version)
 	if source.APIVersion != "sparq.io/v1" || source.Kind != "Template" || !identityPattern.MatchString(source.Metadata.Code) ||
 		source.Metadata.ID != source.Metadata.Code || versionErr != nil || protocolversion.ValidateRange(source.Sparq.Protocol) != nil {
-		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("template.yaml 的身份、版本或 sparq.protocol 无效")
+		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("template.json 的身份、版本或 sparq.protocol 无效")
 	}
-	if runtime.Code != source.Metadata.Code || runtime.Version != source.Metadata.Version || strings.TrimSpace(runtime.Name) == "" {
-		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("theme.yaml 与 template.yaml 的 code 或 version 不一致")
+	if runtime.Code != source.Metadata.Code || runtime.Version != source.Metadata.Version || runtime.Name != source.Metadata.Name || strings.TrimSpace(runtime.Name) == "" {
+		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("theme.json 与 template.json 的 code、name 或 version 不一致")
 	}
 	if !validThemeCapabilities(runtime) {
-		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("theme.yaml 的终端适配或色彩能力无效")
+		return sourceManifest{}, runtimeManifest{}, fmt.Errorf("theme.json 的终端适配或色彩能力无效")
 	}
 	return source, runtime, nil
 }
@@ -195,7 +198,7 @@ func validClosedValues(values []string, allowed map[string]struct{}) bool {
 	return true
 }
 
-func loadYAML(path string, output any) error {
+func loadJSON(path string, output any) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -205,7 +208,7 @@ func loadYAML(path string, output any) error {
 	if err != nil || len(body) == 0 || len(body) > 1<<20 {
 		return fmt.Errorf("清单为空或超过 1 MB")
 	}
-	return yaml.Unmarshal(body, output)
+	return json.Unmarshal(body, output, json.RejectUnknownMembers(true))
 }
 
 func writeTree(writer *zip.Writer, root string) (int, error) {
@@ -317,7 +320,7 @@ func selectPath(relative string, directory bool) (bool, error) {
 			return false, fmt.Errorf("主题包包含无效路径: %s", relative)
 		}
 	}
-	if relative == "template.yaml" || relative == "theme.yaml" || relative == "cover.png" {
+	if relative == "template.json" || relative == "theme.json" || relative == "cover.png" {
 		if directory {
 			return false, fmt.Errorf("主题清单或封面不能是目录: %s", relative)
 		}

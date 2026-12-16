@@ -2,6 +2,7 @@ package sourcepack
 
 import (
 	"archive/zip"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,16 +12,8 @@ import (
 
 func TestCreateBuildsInstallableThemeArchive(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("studio", "1.2.3", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "1.2.3"))
 	writeFile(t, root, "views/home.html", "home")
 	writeFile(t, root, "assets/app.css", "body {}")
 	writeFile(t, root, "README.md", "development notes")
@@ -46,23 +39,15 @@ sparq:
 		}
 	}
 	sort.Strings(names)
-	if strings.Join(names, ",") != "assets/app.css,template.yaml,theme.yaml,views/home.html" {
+	if strings.Join(names, ",") != "assets/app.css,template.json,theme.json,views/home.html" {
 		t.Fatalf("archive entries = %v", names)
 	}
 }
 
 func TestCreateIncludesThemeLicenses(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("studio", "1.2.3", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "1.2.3"))
 	writeFile(t, root, "views/home.html", "home")
 	writeFile(t, root, "assets/app.css", "body {}")
 	writeFile(t, root, "licenses/OFL-1.1.txt", "font license")
@@ -86,23 +71,15 @@ sparq:
 		}
 	}
 	sort.Strings(names)
-	if strings.Join(names, ",") != "assets/app.css,licenses/OFL-1.1.txt,licenses/icons.md,template.yaml,theme.yaml,views/home.html" {
+	if strings.Join(names, ",") != "assets/app.css,licenses/OFL-1.1.txt,licenses/icons.md,template.json,theme.json,views/home.html" {
 		t.Fatalf("archive entries = %v", names)
 	}
 }
 
 func TestCreateExplainsMisplacedLicenseFile(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("studio", "1.2.3", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "1.2.3"))
 	writeFile(t, root, "views/home.html", "home")
 	writeFile(t, root, "assets/OFL.txt", "font license")
 	_, err := Create(Options{SourceDir: root, OutputDir: t.TempDir()})
@@ -113,16 +90,8 @@ sparq:
 
 func TestCreateRejectsMismatchedManifests(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("editorial", "1.2.3", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("editorial", "1.2.3"))
 	if err := os.MkdirAll(filepath.Join(root, "views"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -136,16 +105,8 @@ sparq:
 
 func TestCreateIncludesCoverAndMultipleViews(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 0.1.2
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("studio", "0.1.2", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("0.1.2"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "0.1.2"))
 	writeFile(t, root, "cover.png", "\x89PNG\r\n\x1a\n")
 	writeFile(t, root, "assets/css/site.css", "body {}")
 	for _, view := range []string{"channel_default", "detail_default", "list_default", "page_default"} {
@@ -173,7 +134,7 @@ sparq:
 		}
 	}
 	sort.Strings(names)
-	if strings.Join(names, ",") != "assets/css/site.css,cover.png,template.yaml,theme.yaml,views/channel_default.html,views/detail_default.html,views/list_default.html,views/page_default.html" {
+	if strings.Join(names, ",") != "assets/css/site.css,cover.png,template.json,theme.json,views/channel_default.html,views/detail_default.html,views/list_default.html,views/page_default.html" {
 		t.Fatalf("archive entries = %v", names)
 	}
 }
@@ -184,25 +145,21 @@ func TestCreateRejectsInvalidThemeCapabilities(t *testing.T) {
 		new string
 	}
 	cases := map[string]replacement{
-		"missing form factor":  {old: "formFactors: [desktop, tablet, mobile]\n"},
-		"unknown form factor":  {old: "formFactors: [desktop, tablet, mobile]", new: "formFactors: [desktop, watch]"},
-		"missing color scheme": {old: "  colorSchemes: [light]\n"},
-		"missing primary":      {old: "    primary: \"#2563EB\"\n"},
+		"missing form factor":  {old: `, "formFactors": ["desktop", "tablet", "mobile"]`},
+		"unknown form factor":  {old: `"tablet"`, new: `"watch"`},
+		"missing color scheme": {old: `"colorSchemes": ["light", "dark"], `},
+		"missing primary":      {old: `"primary": "#2563EB", `},
+		"invalid palette key":  {old: `"accent"`, new: `"Accent Color"`},
+		"unknown field":        {old: `"code":`, new: `"unknown":true,"code":`},
+		"duplicate field":      {old: `"code":`, new: `"code":"studio","code":`},
+		"trailing object":      {old: `"mobile"]}`, new: `"mobile"]}{}`},
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
-			manifest := strings.Replace(validThemeManifest("studio", "1.2.3", "home"), change.old, change.new, 1)
+			manifest := strings.Replace(validThemeManifest("studio", "1.2.3"), change.old, change.new, 1)
 			root := t.TempDir()
-			writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-			writeFile(t, root, "theme.yaml", manifest)
+			writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+			writeFile(t, root, "theme.json", manifest)
 			writeFile(t, root, "views/home.html", "home")
 			writeFile(t, root, "assets/app.css", "body {}")
 			if _, err := Create(Options{SourceDir: root, OutputDir: t.TempDir()}); err == nil {
@@ -214,17 +171,8 @@ sparq:
 
 func TestUpdateVersionSynchronizesThemeManifests(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `# 上架清单
-apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3 # 发布版本
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", "# 运行清单\n"+validThemeManifest("studio", "1.2.3 # 运行版本", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "1.2.3"))
 	writeFile(t, root, "views/home.html", "home")
 	writeFile(t, root, "assets/app.css", "body {}")
 	if err := UpdateVersion(root, "1.3.0-beta.1+build.7"); err != nil {
@@ -234,13 +182,13 @@ sparq:
 	if err != nil || version != "1.3.0-beta.1+build.7" {
 		t.Fatalf("ReadVersion() = %q, %v", version, err)
 	}
-	for _, file := range []string{"template.yaml", "theme.yaml"} {
+	for _, file := range []string{"template.json", "theme.json"} {
 		body, err := os.ReadFile(filepath.Join(root, file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(body), "version: 1.3.0-beta.1+build.7") || !strings.Contains(string(body), "# ") {
-			t.Fatalf("%s 未保留注释或版本未更新:\n%s", file, body)
+		if !strings.Contains(string(body), `"version": "1.3.0-beta.1+build.7"`) || !strings.Contains(string(body), "工作室主题") {
+			t.Fatalf("%s 未保留描述或版本未更新:\n%s", file, body)
 		}
 	}
 	result, err := Create(Options{SourceDir: root, OutputDir: t.TempDir()})
@@ -251,16 +199,8 @@ sparq:
 
 func TestReadVersionRejectsMismatchedThemeManifests(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "template.yaml", `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
-	writeFile(t, root, "theme.yaml", validThemeManifest("studio", "1.2.4", "home"))
+	writeFile(t, root, "template.json", validTemplateManifest("1.2.3"))
+	writeFile(t, root, "theme.json", validThemeManifest("studio", "1.2.4"))
 	if _, err := ReadVersion(root); err == nil || !strings.Contains(err.Error(), "不一致") {
 		t.Fatalf("ReadVersion() error = %v", err)
 	}
@@ -277,12 +217,10 @@ func writeFile(t *testing.T, root, relative, body string) {
 	}
 }
 
-func validThemeManifest(code, version, _ string) string {
-	return "code: " + code + "\nname: Studio\nversion: " + version + `
-appearance:
-  colorSchemes: [light]
-  palette:
-    primary: "#2563EB"
-formFactors: [desktop, tablet, mobile]
-`
+func validTemplateManifest(version string) string {
+	return fmt.Sprintf(`{"apiVersion":"sparq.io/v1","kind":"Template","metadata":{"id":"studio","code":"studio","version":%q,"name":"Studio","description":"工作室主题"},"sparq":{"protocol":">=0.1.0 <0.2.0"}}`, version)
+}
+
+func validThemeManifest(code, version string) string {
+	return fmt.Sprintf(`{"code": %q, "name": "Studio", "description": "工作室主题", "version": %q, "appearance": {"colorSchemes": ["light", "dark"], "palette": {"primary": "#2563EB", "accent": "#F97316"}}, "formFactors": ["desktop", "tablet", "mobile"]}`, code, version)
 }

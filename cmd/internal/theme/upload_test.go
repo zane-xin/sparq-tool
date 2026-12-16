@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,9 +53,9 @@ func TestThemePublishPackagesAndUploadsReviewedArchive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, manifestName := range []string{"template.yaml", "theme.yaml"} {
+		for _, manifestName := range []string{"template.json", "theme.json"} {
 			manifest := zipFileBody(t, reader, manifestName)
-			if !strings.Contains(manifest, "version: 0.1.3") {
+			if !strings.Contains(manifest, `"version": "0.1.3"`) {
 				t.Fatalf("%s = %s", manifestName, manifest)
 			}
 		}
@@ -87,7 +88,7 @@ func TestThemePublishPackagesAndUploadsReviewedArchive(t *testing.T) {
 		}
 	}
 	previous := -1
-	for _, expected := range []string{"[1/4] 准备发布版本", "已更新 template.yaml 和 theme.yaml", "[2/4] 校验并打包主题", "[3/4] 创建或恢复源码会话", "完成：source_upload_id=31", "[4/4] 完成提交并进入审核"} {
+	for _, expected := range []string{"[1/4] 准备发布版本", "已更新 template.json 和 theme.json", "[2/4] 校验并打包主题", "[3/4] 创建或恢复源码会话", "完成：source_upload_id=31", "[4/4] 完成提交并进入审核"} {
 		current := strings.Index(progress.String(), expected)
 		if current <= previous {
 			t.Fatalf("progress missing or out of order at %q:\n%s", expected, progress.String())
@@ -172,24 +173,8 @@ func createTestTheme(t *testing.T) string {
 	t.Setenv("SPARQ_HOME", t.TempDir())
 	root := t.TempDir()
 	files := map[string]string{
-		"template.yaml": `apiVersion: sparq.io/v1
-kind: Template
-metadata:
-  id: studio
-  code: studio
-  version: 0.1.2
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`,
-		"theme.yaml": `code: studio
-name: Studio
-version: 0.1.2
-appearance:
-  colorSchemes: [light]
-  palette:
-    primary: "#2563EB"
-formFactors: [desktop, tablet, mobile]
-`,
+		"template.json":   `{"apiVersion": "sparq.io/v1", "kind": "Template", "metadata": {"id": "studio", "code": "studio", "version": "0.1.2", "name": "Studio"}, "sparq": {"protocol": ">=0.1.0 <0.2.0"}}`,
+		"theme.json":      `{"code": "studio", "name": "Studio", "version": "0.1.2", "appearance": {"colorSchemes": ["light"], "palette": {"primary": "#2563EB"}}, "formFactors": ["desktop", "tablet", "mobile"]}`,
 		"views/home.html": "<main>Studio</main>",
 		"assets/site.css": "body {}",
 	}
@@ -227,15 +212,17 @@ func zipFileBody(t *testing.T, reader *zip.Reader, name string) string {
 }
 
 func readThemeVersion(root string) (string, error) {
-	body, err := os.ReadFile(filepath.Join(root, "template.yaml"))
+	body, err := os.ReadFile(filepath.Join(root, "template.json"))
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(string(body), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "version:") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "version:")), nil
-		}
+	var manifest struct {
+		Metadata struct {
+			Version string `json:"version"`
+		} `json:"metadata"`
 	}
-	return "", os.ErrNotExist
+	if err := json.Unmarshal(body, &manifest); err != nil {
+		return "", err
+	}
+	return manifest.Metadata.Version, nil
 }

@@ -265,7 +265,7 @@ func applyThemePublishVersion(command *cobra.Command, sourceDir, originalVersion
 		if err := sourcepack.UpdateVersion(sourceDir, target.String()); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：%s -> %s\n已更新 template.yaml 和 theme.yaml\n", originalVersion, target)
+		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：%s -> %s\n已更新 template.json 和 theme.json\n", originalVersion, target)
 	} else {
 		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：保持 %s\n", target)
 	}

@@ -136,7 +136,7 @@ sparq-tool schema design ./plugins/sparq-plugins-cms --output schema/article.sch
 
 主题包需要覆盖以下内容：
 
-- `theme.yaml` 中的主题身份、版本、外观和终端能力；模板标识直接从 `views/` 扫描，不维护业务视图映射。
+- `theme.json` 中的主题身份、版本、外观和终端能力；模板标识直接从 `views/` 扫描，不维护业务视图映射。
 - `views/` 下的 Blade 模板。
 - `assets/` 下的 CSS、图片、字体和允许发布的前端脚本。
 - 主题首次安装需要使用的初始化数据资源。

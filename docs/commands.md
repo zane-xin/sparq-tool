@@ -670,9 +670,9 @@ sparq-tool theme publish [path] --version 1.0.0
 sparq-tool theme publish [path] --keep-version
 ```
 
-主题目录必须包含 `template.yaml`、`theme.yaml`、`views/` 和 `assets/`。两份清单的 code 和 version 必须一致；`theme.yaml` 必须声明至少一个 `formFactors`（仅 `desktop/tablet/mobile`）、至少一个 `appearance.colorSchemes`（仅 `light/dark`）以及 `#RRGGBB` 格式的 `appearance.palette.primary`。`theme.yaml` 不配置业务视图映射；`views/` 至少包含一个 `.html` 或 `.tpl` 模板，供 Resolver 选择的页面入口应使用顶层安全模板标识。主题 ZIP 只允许包含双清单、可选 `cover.png`、模板和静态资源，不会包含源码依赖、构建目录或其他文件。
+主题目录必须包含 `template.json`、`theme.json`、`views/` 和 `assets/`。两份清单的 code、name 和 version 必须一致；`theme.json` 必须声明至少一个 `formFactors`（仅 `desktop/tablet/mobile`）、至少一个 `appearance.colorSchemes`（仅 `light/dark`）以及 `#RRGGBB` 格式的 `appearance.palette.primary`。`theme.json` 不配置业务视图映射；`views/` 至少包含一个 `.html` 或 `.tpl` 模板，供 Resolver 选择的页面入口应使用顶层安全模板标识。主题 ZIP 只允许包含双清单、可选 `cover.png`、模板和静态资源，不会包含源码依赖、构建目录或其他文件。
 
-交互终端未指定版本参数时，命令提供保持、Patch、Minor、Major 和自定义版本选择，默认递增 Patch。脚本和 CI 必须显式使用 `--bump`、`--version` 或 `--keep-version`。版本变化时命令同时原子更新 `template.yaml` 与 `theme.yaml`；第二份清单写入失败会恢复第一份，避免主题目录进入双清单版本不一致状态。
+交互终端未指定版本参数时，命令提供保持、Patch、Minor、Major 和自定义版本选择，默认递增 Patch。脚本和 CI 必须显式使用 `--bump`、`--version` 或 `--keep-version`。版本变化时命令同时原子更新 `template.json` 与 `theme.json`；第二份清单写入失败会恢复第一份，避免主题目录进入双清单版本不一致状态。
 
 发布过程固定输出四个阶段：准备发布版本、校验并打包主题、创建或恢复源码会话、完成提交并进入审核。工具生成确定性 ZIP 和 SHA-256，上传成功后调用 Template finalize；只有 finalize 成功才报告发布申请已提交。Theme 使用与 Plugin 相同的本地恢复目录和不重复 bump 语义。Website 扫描 `views/` 并把模板标识、支持终端、色彩模式和色板保存为该发布版本的只读事实；模板分类、适用行业和风格标签由后台单独维护。平台审核通过后，Website 将这份审核 ZIP 原样登记为 `template_source` Artifact。
 

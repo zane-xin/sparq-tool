@@ -95,7 +95,7 @@ func TestPublishConfiguredPathsCopiesOnlyDeclaredFilesAndDirectories(t *testing.
 	outputDir := filepath.Join(root, "bin")
 	writeAdminBuildTestFile(t, appDir, "config/app.yaml", "new app\n")
 	writeAdminBuildTestFile(t, appDir, "config/app.dev.yaml", "development\n")
-	writeAdminBuildTestFile(t, appDir, "themes/website@0.0.1/theme.yaml", "theme\n")
+	writeAdminBuildTestFile(t, appDir, "themes/website@0.0.1/theme.json", "theme\n")
 	writeAdminBuildTestFile(t, outputDir, "config/app.yaml", "old app\n")
 	writeAdminBuildTestFile(t, outputDir, "config/runtime.yaml", "runtime\n")
 	if err := publishConfiguredPaths(appDir, outputDir, []BuildCopyEntry{{Source: "config/app.yaml", Target: "config/app.yaml"}, {Source: "themes", Target: "themes"}}); err != nil {
@@ -104,7 +104,7 @@ func TestPublishConfiguredPathsCopiesOnlyDeclaredFilesAndDirectories(t *testing.
 	for relative, expected := range map[string]string{
 		"config/app.yaml":                 "new app\n",
 		"config/runtime.yaml":             "runtime\n",
-		"themes/website@0.0.1/theme.yaml": "theme\n",
+		"themes/website@0.0.1/theme.json": "theme\n",
 	} {
 		body, err := os.ReadFile(filepath.Join(outputDir, filepath.FromSlash(relative)))
 		if err != nil || string(body) != expected {
