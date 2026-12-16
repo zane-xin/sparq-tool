@@ -27,7 +27,7 @@ func TestPackageCreatesCompleteUnpackedBundle(t *testing.T) {
 	}
 	bundleRoot := filepath.Join(result.Artifacts[0].Path, "sparq")
 	for _, relative := range []string{
-		"sparq", "sparq-updater", "config/app.yaml", "config/app.example.yaml",
+		"sparq", "sparq-updater", ".env.example", "config/app.yaml", "config/app.example.yaml",
 		"public/admin/index.html", "public/assets/site.css", "README.md", "manifest.json", "checksums.txt",
 		"public/admin/__app__/frontend.mjs", "public/admin/__app__/App-a1b2c3.js",
 	} {
@@ -40,6 +40,9 @@ func TestPackageCreatesCompleteUnpackedBundle(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(bundleRoot, "public", "admin", "assets", "old.js")); !os.IsNotExist(err) {
 		t.Fatalf("stale Admin asset should be excluded, error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(bundleRoot, ".env")); !os.IsNotExist(err) {
+		t.Fatal("发布包包含实例环境文件")
 	}
 	body, err := os.ReadFile(filepath.Join(bundleRoot, "manifest.json"))
 	if err != nil {
@@ -215,6 +218,8 @@ func newTestWorkspace(t *testing.T, windows bool) string {
 	root := t.TempDir()
 	appDir := filepath.Join(root, "sparq-app")
 	writeBundleTestFile(t, appDir, "go.mod", "module example.com/sparq-app\n", 0o644)
+	writeBundleTestFile(t, appDir, ".env", "PRIVATE=value\n", 0o600)
+	writeBundleTestFile(t, appDir, ".env.example", "DB_PREFIX=pt_\n", 0o644)
 	writeBundleTestFile(t, appDir, "config/app.yaml", "app: {}\n", 0o644)
 	writeBundleTestFile(t, appDir, "config/app.example.yaml", "app: {}\n", 0o644)
 	writeBundleTestFile(t, appDir, "public/admin/index.html", "admin", 0o644)

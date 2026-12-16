@@ -180,6 +180,11 @@ func stageBundle(appDir, input, destination string, target releasebuild.Platform
 			return fmt.Errorf("复制基础配置 %s 失败: %w", name, err)
 		}
 	}
+	if example := filepath.Join(appDir, ".env.example"); regularFile(example) {
+		if err := copyRegularFile(example, filepath.Join(destination, ".env.example"), 0o644); err != nil {
+			return err
+		}
+	}
 	publicDestination := filepath.Join(destination, "public")
 	if err := copyStaticPublic(filepath.Join(appDir, "public"), publicDestination); err != nil {
 		return fmt.Errorf("复制 public 目录失败: %w", err)
