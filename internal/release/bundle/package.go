@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -33,6 +34,9 @@ const (
 	defaultInput  = "release/bin"
 	defaultOutput = "release/packages"
 )
+
+//go:embed install.md
+var installGuide []byte
 
 var versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
 
@@ -176,18 +180,21 @@ func stageBundle(appDir, input, destination string, target releasebuild.Platform
 		return err
 	}
 	for _, name := range []string{"app.yaml", "app.example.yaml"} {
-		if err := copyRegularFile(filepath.Join(appDir, "config", name), filepath.Join(configDir, name), 0o644); err != nil {
+		if err := copyRegularFile(filepath.Join(appDir, "runtime", "config", name), filepath.Join(configDir, name), 0o644); err != nil {
 			return fmt.Errorf("复制基础配置 %s 失败: %w", name, err)
 		}
 	}
-	if example := filepath.Join(appDir, ".env.example"); regularFile(example) {
+	if example := filepath.Join(appDir, "runtime", ".env.example"); regularFile(example) {
 		if err := copyRegularFile(example, filepath.Join(destination, ".env.example"), 0o644); err != nil {
 			return err
 		}
 	}
 	publicDestination := filepath.Join(destination, "public")
-	if err := copyStaticPublic(filepath.Join(appDir, "public"), publicDestination); err != nil {
-		return fmt.Errorf("复制 public 目录失败: %w", err)
+	// 静态资源只从构建输出读取，避免带入开发实例的上传文件。
+	if publicSource := filepath.Join(input, "public"); regularDirectory(publicSource) {
+		if err := copyStaticPublic(publicSource, publicDestination); err != nil {
+			return fmt.Errorf("复制 public 目录失败: %w", err)
+		}
 	}
 	adminSource := filepath.Join(input, "public", "admin")
 	if regularFile(filepath.Join(adminSource, "index.html")) {
@@ -201,8 +208,8 @@ func stageBundle(appDir, input, destination string, target releasebuild.Platform
 			return fmt.Errorf("复制 Captcha 构建产物失败: %w", err)
 		}
 	}
-	if err := copyRegularFile(filepath.Join(appDir, "README.release.md"), filepath.Join(destination, "README.md"), 0o644); err != nil {
-		return fmt.Errorf("复制安装说明失败: %w", err)
+	if err := os.WriteFile(filepath.Join(destination, "README.md"), installGuide, 0o644); err != nil {
+		return fmt.Errorf("写入安装说明失败: %w", err)
 	}
 	return writeBundleMetadata(destination, target, version)
 }

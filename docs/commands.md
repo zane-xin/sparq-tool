@@ -750,7 +750,7 @@ sparq-tool package app . --target linux/amd64 --version 0.2.0 --archive none
 - `--archive`：可选 `auto`、`none`、`tar.gz` 或 `zip`，默认 `auto`。
 - `--version`：bundle manifest 和文件名使用的版本，默认 `dev`。
 
-每个归档只包含目标平台的 `sparq`、`sparq-updater`、`config/app.yaml`、`config/app.example.yaml`、构建后的 `public/`、安装说明、`manifest.json` 和 `checksums.txt`。其中 `public/admin/__app__/` 是二次开发应用前端及其动态 chunk 的固定目录，会随 Admin Shell 一起进入安装包；运行期的 `public/admin/plugin-assets/`、`run/`、`storage/`、插件、主题、数据库、日志与上传文件不会进入安装包。
+默认壳从 `sparq-app/runtime/` 选取两份配置模板和环境示例，公开资源只从构建输出读取。每个归档只包含目标平台的 `sparq`、可选的 `sparq-updater`、`config/app.yaml`、`config/app.example.yaml`、`.env.example`、构建后的 `public/`、安装说明、`manifest.json` 和 `checksums.txt`。其中 `public/admin/__app__/` 是二次开发应用前端及其动态 chunk 的固定目录，会随 Admin Shell 一起进入安装包；运行期的 `public/admin/plugin-assets/`、`run/`、`storage/`、插件、主题、数据库、日志与上传文件不会进入安装包。
 
 ## 后续实现顺序建议
 

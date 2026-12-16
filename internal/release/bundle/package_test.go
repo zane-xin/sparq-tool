@@ -41,8 +41,10 @@ func TestPackageCreatesCompleteUnpackedBundle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(bundleRoot, "public", "admin", "assets", "old.js")); !os.IsNotExist(err) {
 		t.Fatalf("stale Admin asset should be excluded, error = %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(bundleRoot, ".env")); !os.IsNotExist(err) {
-		t.Fatal("发布包包含实例环境文件")
+	for _, local := range []string{".env", "runtime", "public/assets/local.css", "config/app.dev.yaml", "config/app.install.yaml", "storage", "themes", "plugins"} {
+		if _, err := os.Stat(filepath.Join(bundleRoot, local)); !os.IsNotExist(err) {
+			t.Fatalf("发布包包含实例数据 %s", local)
+		}
 	}
 	body, err := os.ReadFile(filepath.Join(bundleRoot, "manifest.json"))
 	if err != nil {
@@ -218,17 +220,19 @@ func newTestWorkspace(t *testing.T, windows bool) string {
 	root := t.TempDir()
 	appDir := filepath.Join(root, "sparq-app")
 	writeBundleTestFile(t, appDir, "go.mod", "module example.com/sparq-app\n", 0o644)
-	writeBundleTestFile(t, appDir, ".env", "PRIVATE=value\n", 0o600)
-	writeBundleTestFile(t, appDir, ".env.example", "DB_PREFIX=pt_\n", 0o644)
-	writeBundleTestFile(t, appDir, "config/app.yaml", "app: {}\n", 0o644)
-	writeBundleTestFile(t, appDir, "config/app.example.yaml", "app: {}\n", 0o644)
-	writeBundleTestFile(t, appDir, "public/admin/index.html", "admin", 0o644)
-	writeBundleTestFile(t, appDir, "public/admin/sparq-admin-manifest.json", `{"format":"sparq.admin.artifact.v1","files":["assets/main.js","index.html"]}`, 0o644)
-	writeBundleTestFile(t, appDir, "public/admin/assets/main.js", "current", 0o644)
-	writeBundleTestFile(t, appDir, "public/admin/assets/old.js", "stale", 0o644)
-	writeBundleTestFile(t, appDir, "public/admin/plugin-assets/cms/index.js", "runtime", 0o644)
-	writeBundleTestFile(t, appDir, "public/assets/site.css", "body{}", 0o644)
-	writeBundleTestFile(t, appDir, "README.release.md", "# Sparq\n", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/.env", "PRIVATE=value\n", 0o600)
+	writeBundleTestFile(t, appDir, "runtime/.env.example", "DB_PREFIX=pt_\n", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/config/app.yaml", "app: {}\n", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/config/app.example.yaml", "app: {}\n", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/public/admin/index.html", "admin", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/public/admin/sparq-admin-manifest.json", `{"format":"sparq.admin.artifact.v1","files":["assets/main.js","index.html"]}`, 0o644)
+	writeBundleTestFile(t, appDir, "runtime/public/admin/assets/main.js", "current", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/public/admin/assets/old.js", "stale", 0o644)
+	writeBundleTestFile(t, appDir, "runtime/public/admin/plugin-assets/cms/index.js", "runtime", 0o644)
+	writeBundleTestFile(t, appDir, "release/bin/public/assets/site.css", "body{}", 0o644)
+	for _, local := range []string{"public/assets/local.css", "config/app.dev.yaml", "config/app.install.yaml", "storage/installed", "themes/demo/theme.json", "plugins/demo/plugin.yaml"} {
+		writeBundleTestFile(t, appDir, "runtime/"+local, "local only", 0600)
+	}
 	writeBundleTestFile(t, appDir, "release/bin/public/admin/index.html", "admin", 0o644)
 	writeBundleTestFile(t, appDir, "release/bin/public/admin/sparq-admin-manifest.json", `{"format":"sparq.admin.artifact.v1","files":["assets/main.js","index.html"]}`, 0o644)
 	writeBundleTestFile(t, appDir, "release/bin/public/admin/assets/main.js", "current", 0o644)
