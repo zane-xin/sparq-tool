@@ -78,5 +78,5 @@ func Rollback(ctx context.Context, code string, options hostplugin.HostOptions) 
 }
 
 func credentials(options hostplugin.HostOptions) host.Credentials {
-	return host.Credentials{Endpoint: options.URL, Session: options.Session, CSRF: options.CSRF}
+	return host.Credentials{Endpoint: options.URL, Token: options.Token}
 }

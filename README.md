@@ -468,7 +468,7 @@ release/
 
 ### 3.8 插件部署边界
 
-`sparq-tool` 不负责生产插件安装、更新、卸载、启停或重启，也不保存宿主 Session、CSRF 或部署授权。开发者完成构建和发布后，由运行中的 Sparq Admin 或本地宿主命令管理部署：
+`sparq-tool` 不负责生产插件安装、更新、卸载、启停或重启，也不保存宿主令牌或部署授权。开发者完成构建和发布后，由运行中的 Sparq Admin 或本地宿主命令管理部署：
 
 ```bash
 sparq plugin:status
@@ -551,7 +551,7 @@ sparq-tool theme download studio --version latest --output ./downloads/
 
 命令校验两份清单后，只打包运行期需要的封面、模板和静态资源，生成确定性 ZIP 和 SHA-256，再提交平台审核。首次发布会在完整校验主题包后，按当前账户所属的唯一开发者主体自动创建主题应用；code 已存在时必须仍属于该主体且内容类型为主题。Website 只接受这种可直接安装的主题 ZIP，并把扫描得到的模板标识、支持终端、色彩模式和色板保存到该源码版本的清单快照；审核通过时直接把审核过的同一份字节登记为 `template_source`，不再经过构建或二次转换。后台另外维护主题分类、适用行业和风格标签，其中分类和至少一个行业是上架条件，但不会阻塞首次发布。自动化测试在临时目录创建主题，验证打包与上传请求；真实账号的上传、后台审核、发布和下载需在运行中的 Website 上逐项验证。
 
-宿主安装与生命周期：
+宿主安装与生命周期命令使用独立的 Admin Bearer Token。建议通过 `SPARQ_HOST_TOKEN` 注入，也可使用 `--host-token`，值只含令牌本身。请将 `--host-url` 指向可信宿主，生产环境使用 HTTPS。
 
 ```bash
 sparq-tool theme install studio --version latest --host-url http://127.0.0.1:19090

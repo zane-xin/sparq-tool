@@ -17,8 +17,7 @@ const maxResponseBytes = 1 << 20
 
 type Credentials struct {
 	Endpoint string
-	Session  string
-	CSRF     string
+	Token    string
 }
 
 type Artifact struct {
@@ -151,8 +150,8 @@ func (client Client) request(ctx context.Context, credentials Credentials, metho
 	if _, err := url.ParseRequestURI(endpoint); err != nil || endpoint == "" {
 		return fmt.Errorf("宿主 URL 无效")
 	}
-	if credentials.Session == "" {
-		return fmt.Errorf("宿主 admin session 不能为空")
+	if credentials.Token == "" {
+		return fmt.Errorf("宿主 Admin Bearer Token 不能为空")
 	}
 	var body io.Reader
 	if input != nil {
@@ -168,14 +167,9 @@ func (client Client) request(ctx context.Context, credentials Credentials, metho
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "sparq-tool")
-	request.AddCookie(&http.Cookie{Name: "sparq_admin_session", Value: credentials.Session})
+	request.Header.Set("Authorization", "Bearer "+credentials.Token)
 	if input != nil {
-		if credentials.CSRF == "" {
-			return fmt.Errorf("宿主 CSRF token 不能为空")
-		}
 		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("X-Sparq-CSRF-Token", credentials.CSRF)
-		request.AddCookie(&http.Cookie{Name: "sparq_csrf_token", Value: credentials.CSRF})
 	}
 	response, err := client.httpClient.Do(request)
 	if err != nil {

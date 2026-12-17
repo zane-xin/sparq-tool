@@ -17,6 +17,9 @@ func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, 
 func TestClientThemeLifecycleUsesThemeEndpoints(t *testing.T) {
 	var paths []string
 	client := NewClient(&http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.Header.Get("Authorization") != "Bearer test-token" || request.Header.Get("Cookie") != "" {
+			t.Fatal("expected Bearer only")
+		}
 		paths = append(paths, request.Method+" "+request.URL.Path)
 		switch request.URL.Path {
 		case "/admin-api/site/themes/install-artifact", "/admin-api/site/themes/studio/rollback":
@@ -30,7 +33,7 @@ func TestClientThemeLifecycleUsesThemeEndpoints(t *testing.T) {
 			return nil, nil
 		}
 	})})
-	credentials := Credentials{Endpoint: "https://host.example.com", Session: "session", CSRF: "csrf"}
+	credentials := Credentials{Endpoint: "https://host.example.com", Token: "test-token"}
 	if _, err := client.InstallTheme(context.Background(), credentials, "spqig_test", false); err != nil {
 		t.Fatal(err)
 	}

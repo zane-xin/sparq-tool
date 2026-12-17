@@ -9,15 +9,13 @@ import (
 
 type HostOptions struct {
 	URL     string
-	Session string
-	CSRF    string
+	Token   string
 	Timeout time.Duration
 }
 
 func BindHostFlags(command *cobra.Command, options *HostOptions) {
 	bindHostTargetFlags(command, options)
-	command.Flags().StringVar(&options.Session, "host-session", os.Getenv("SPARQ_HOST_SESSION"), "宿主 admin session，建议使用 SPARQ_HOST_SESSION")
-	command.Flags().StringVar(&options.CSRF, "host-csrf", os.Getenv("SPARQ_HOST_CSRF"), "宿主 CSRF token，建议使用 SPARQ_HOST_CSRF")
+	command.Flags().StringVar(&options.Token, "host-token", os.Getenv("SPARQ_HOST_TOKEN"), "宿主 Admin Bearer Token，建议使用 SPARQ_HOST_TOKEN")
 }
 
 func bindHostTargetFlags(command *cobra.Command, options *HostOptions) {
