@@ -48,10 +48,10 @@ const readmeTemplate = `# {{ .Title }}
 
 - ` + "`plugin.yaml`" + ` 只保存插件身份、介绍和协议兼容范围。
 - ` + "`metadata.authors`" + ` 表示插件发布者或维护者，由插件开发者填写，不与安装用户绑定。
-- ` + "`app/manifest/manifest.go`" + ` 通过固定的 ` + "`Compose`" + ` 函数组合组件、入口和宿主贡献。
-- ` + "`bootstrap.go`" + ` 提供插件 code，并将实例装配委托给 ` + "`app/lifecycle`" + `。
-- ` + "`app/lifecycle/register.go`" + ` 是插件运行时装配入口。按真实能力在这里构造服务，并注册 Provider 或 Route。
-- ` + "`app/lifecycle/instance.go`" + ` 保存需要跨生命周期阶段复用的依赖；初始实例只实现协议要求的启动和停止方法。
+- ` + "`manifest/manifest.go`" + ` 通过固定的 ` + "`Compose`" + ` 函数组合组件、入口和宿主贡献。
+- ` + "`bootstrap.go`" + ` 提供插件 code，并将实例装配委托给 ` + "`bootstrap`" + `。
+- ` + "`bootstrap/register.go`" + ` 是插件运行时装配入口。按真实能力在这里构造服务，并注册 Provider 或 Route。
+- ` + "`bootstrap/instance.go`" + ` 保存需要跨生命周期阶段复用的依赖；初始实例只实现协议要求的启动和停止方法。
 {{ if .HasFrontend }}- ` + "`frontend/`" + ` 提供统一的 ` + "`/plugins/{{ .Name }}/`" + ` 管理前端入口。
 {{ end }}
 ## 校验
@@ -80,18 +80,18 @@ import (
 	"context"
 
 	"github.com/zane-xin/sparq-protocol/plugin"
-	"{{ .Module }}/app/lifecycle"
+	"{{ .Module }}/bootstrap"
 )
 
 const PluginCode = "{{ .Name }}"
 
 // Register 将当前插件交给应用生命周期层装配。
 func Register(ctx context.Context, runtime plugin.Runtime) (plugin.Instance, error) {
-	return lifecycle.Register(ctx, runtime)
+	return bootstrap.Register(ctx, runtime)
 }
 `
 
-const registerTemplate = `package lifecycle
+const registerTemplate = `package bootstrap
 
 import (
 	"context"
@@ -105,7 +105,7 @@ func Register(_ context.Context, _ plugin.Runtime) (plugin.Instance, error) {
 }
 `
 
-const instanceTemplate = `package lifecycle
+const instanceTemplate = `package bootstrap
 
 import "context"
 
@@ -177,7 +177,7 @@ import (
 	"github.com/zane-xin/sparq-protocol/remoteconfig"
 	"github.com/zane-xin/sparq-protocol/remoteplugin"
 	{{ .PackageName }} {{ printf "%q" .Module }}
-	pluginmanifest {{ printf "%q" (printf "%s/app/manifest" .Module) }}
+	pluginmanifest {{ printf "%q" (printf "%s/manifest" .Module) }}
 )
 
 func main() {

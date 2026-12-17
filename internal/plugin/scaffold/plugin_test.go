@@ -25,9 +25,9 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 		"README.md",
 		"bootstrap.go",
 		"manifest_gen.go",
-		filepath.Join("app", "lifecycle", "register.go"),
-		filepath.Join("app", "lifecycle", "instance.go"),
-		filepath.Join("app", "manifest", "manifest.go"),
+		filepath.Join("bootstrap", "register.go"),
+		filepath.Join("bootstrap", "instance.go"),
+		filepath.Join("manifest", "manifest.go"),
 		filepath.Join("cmd", "notification-email", "main.go"),
 		DevExampleFileName,
 	} {
@@ -52,14 +52,14 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	assertFileContains(t, target, "README.md", "`metadata.authors` 表示插件发布者或维护者")
 	assertFileExcludes(t, target, "README.md", ".hello", "GET /hello", "internal/register.go")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
-	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/app/lifecycle"`)
-	assertFileContains(t, target, "bootstrap.go", "return lifecycle.Register(ctx, runtime)")
-	assertFileContains(t, target, filepath.Join("app", "lifecycle", "register.go"), "return Instance{}, nil")
-	assertFileContains(t, target, filepath.Join("app", "lifecycle", "instance.go"), "func (Instance) Start(context.Context) error")
-	assertFileContains(t, target, filepath.Join("app", "lifecycle", "instance.go"), "func (Instance) Stop(context.Context) error")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "func Compose(base plugin.Manifest) (plugin.Manifest, error)")
-	assertFileExcludes(t, target, filepath.Join("app", "manifest", "manifest.go"), "EntryManifest", "ProvideSpec", ".hello")
-	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "sparq.xin/sparq-plugins-notification-email/app/manifest"`)
+	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
+	assertFileContains(t, target, "bootstrap.go", "return bootstrap.Register(ctx, runtime)")
+	assertFileContains(t, target, filepath.Join("bootstrap", "register.go"), "return Instance{}, nil")
+	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "func (Instance) Start(context.Context) error")
+	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "func (Instance) Stop(context.Context) error")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "func Compose(base plugin.Manifest) (plugin.Manifest, error)")
+	assertFileExcludes(t, target, filepath.Join("manifest", "manifest.go"), "EntryManifest", "ProvideSpec", ".hello")
+	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "sparq.xin/sparq-plugins-notification-email/manifest"`)
 	assertFileContains(t, target, "manifest_gen.go", "pluginmanifest.Compose(value)")
 	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "remoteplugin.NewRunner")
 	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "ComponentID: pluginmanifest.BackendComponentID")
@@ -92,8 +92,8 @@ func TestInitPluginExplicitCodeOverridesDirectoryName(t *testing.T) {
 	}
 	assertFileContains(t, target, "plugin.yaml", "code: catalog")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-catalog")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeLocal")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
 	assertFileExists(t, target, filepath.Join("cmd", "catalog", "main.go"))
 }
 
@@ -106,7 +106,7 @@ func TestInitPluginUsesExplicitMetadataAndModule(t *testing.T) {
 	}
 	assertFileContains(t, target, "plugin.yaml", `name: "内容 \"CMS\""`)
 	assertFileContains(t, target, "go.mod", "module example.com/acme/cms")
-	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "example.com/acme/cms/app/manifest"`)
+	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "example.com/acme/cms/manifest"`)
 }
 
 func TestInitPluginRefusesToOverwriteExistingFile(t *testing.T) {
@@ -138,16 +138,16 @@ func TestInitPluginOnlyGeneratesDeclaredRuntimeEntries(t *testing.T) {
 	}
 	assertPathNotExists(t, localTarget, filepath.Join("cmd", "local-only", "main.go"))
 	assertPathNotExists(t, localTarget, DevExampleFileName)
-	assertFileContains(t, localTarget, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeLocal")
-	assertFileExcludes(t, localTarget, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileContains(t, localTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
+	assertFileExcludes(t, localTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
 
 	httpTarget := filepath.Join(root, "http-only")
 	if _, err := initPlugin(pluginOptions{name: "http-only", dir: httpTarget, runtimes: []string{"http"}}); err != nil {
 		t.Fatalf("init http plugin failed: %v", err)
 	}
 	assertFileExists(t, httpTarget, filepath.Join("cmd", "http-only", "main.go"))
-	assertFileContains(t, httpTarget, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeHTTP")
-	assertFileExcludes(t, httpTarget, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeLocal")
+	assertFileContains(t, httpTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileExcludes(t, httpTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
 }
 
 func TestInitPluginWithFrontendStandalone(t *testing.T) {
@@ -161,9 +161,9 @@ func TestInitPluginWithFrontendStandalone(t *testing.T) {
 	assertFileExists(t, target, filepath.Join("frontend", "index.html"))
 	assertFileContains(t, target, filepath.Join("frontend", "vite.config.ts"), "base: command === 'serve' ? '/plugins/cms/' : './'")
 	assertFileContains(t, target, "sparq.build.yaml", "package_manager: pnpm")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.ComponentKindFrontend")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "FrontendHostAPIV1")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "base.Frontend = &plugin.FrontendManifest")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.ComponentKindFrontend")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "FrontendHostAPIV1")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "base.Frontend = &plugin.FrontendManifest")
 	assertPathNotExists(t, target, filepath.Join("frontend", "admin", "index.html"))
 	assertPathNotExists(t, target, filepath.Join("frontend", "summary", "index.html"))
 }
@@ -193,8 +193,8 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 	}
 	assertFileExists(t, target, filepath.Join("frontend", "package.json"))
 	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.5.0"`)
-	assertFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "sparqToolGeneratedFrontend")
-	assertFileContains(t, target, filepath.Join("app", "manifest", "frontend.go"), "ComponentKindFrontend")
+	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "sparqToolGeneratedFrontend")
+	assertFileContains(t, target, filepath.Join("manifest", "frontend.go"), "ComponentKindFrontend")
 	assertFileContains(t, target, "manifest_gen.go", "FrontendHostAPIV1")
 }
 
@@ -214,7 +214,7 @@ func TestAddFrontendRefusesNonEmptyFrontend(t *testing.T) {
 	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err == nil || !strings.Contains(err.Error(), "前端目录非空") {
 		t.Fatalf("expected non-empty frontend error, got %v", err)
 	}
-	assertPathNotExists(t, target, filepath.Join("app", "manifest", "frontend.go"))
+	assertPathNotExists(t, target, filepath.Join("manifest", "frontend.go"))
 }
 
 func TestAddFrontendRefusesExistingFrontendDeclarationWithoutChanges(t *testing.T) {
@@ -223,7 +223,7 @@ func TestAddFrontendRefusesExistingFrontendDeclarationWithoutChanges(t *testing.
 	if _, err := initPlugin(pluginOptions{name: "cms", dir: target}); err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
-	manifestPath := filepath.Join(target, "app", "manifest", "manifest.go")
+	manifestPath := filepath.Join(target, "manifest", "manifest.go")
 	content, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
@@ -364,4 +364,34 @@ func assertFileExcludes(t *testing.T, root string, relative string, forbidden ..
 			t.Fatalf("%s unexpectedly contains %q", relative, value)
 		}
 	}
+}
+
+func TestAddFrontendUsesExistingManifestAndRejectsAmbiguity(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "reports")
+	if _, err := initPlugin(pluginOptions{name: "reports", dir: target, runtimes: []string{"local"}}); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(target, "app", "manifest")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(target, "manifest"), legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(target, "manifest"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err == nil || !strings.Contains(err.Error(), "同时包含") {
+		t.Fatalf("应拒绝重复清单，得到 %v", err)
+	}
+	assertPathNotExists(t, target, "frontend")
+	assertPathNotExists(t, target, filepath.Join("app", "manifest", "frontend.go"))
+	if err := os.Remove(filepath.Join(target, "manifest")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContains(t, target, filepath.Join("app", "manifest", "frontend.go"), "ComponentKindFrontend")
+	assertFileContains(t, target, "manifest_gen.go", "/app/manifest")
 }

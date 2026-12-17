@@ -198,9 +198,9 @@ plugin.yaml                 # 只保存身份、介绍和协议兼容范围
 go.mod
 README.md
 bootstrap.go                # 根包公开 PluginCode 和 Register
-app/lifecycle/register.go   # 按依赖顺序装配插件能力
-app/lifecycle/instance.go   # 插件 Start 和 Stop 生命周期
-app/manifest/manifest.go    # Compose 声明组件、入口和宿主贡献
+bootstrap/register.go   # 按依赖顺序装配插件能力
+bootstrap/instance.go   # 插件 Start 和 Stop 生命周期
+manifest/manifest.go    # Compose 声明组件、入口和宿主贡献
 manifest_gen.go             # 确定性生成，直接调用 manifest.Compose
 cmd/<plugin>/main.go        # 默认生成，启动 Remote HTTP 组件
 frontend/                   # --with-frontend 时生成
@@ -211,7 +211,7 @@ sparq.dev.example.yaml      # HTTP runtime 的静态联调配置模板
 
 Go+frontend 初始化不要求目标目录位于某个前端 workspace；前端工程随插件目录生成并可独立安装依赖、开发和构建。源码总仓可以自行配置 workspace 联调，但脚手架不会生成对该总仓的路径或 `workspace:*` 依赖。`--with go,frontend` 继续作为兼容写法。当前初始化器不支持纯前端或 Lua 插件；相应 Loader 和运行时边界接入后再提供独立初始化入口。
 
-`plugin.yaml` 与 `app/manifest/manifest.go` 共同组成唯一 Manifest 来源：YAML 保持稳定的基础信息，Go `Compose` 按需加入 Runtime、Capability、Entry、Schema Resource 和其他宿主贡献。Local Bundle 与 Remote Runner 都使用生成后的同一个 `Manifest()`。生成器仍兼容已有插件的根 `manifest/` 目录。
+`plugin.yaml` 与 `manifest/manifest.go` 共同组成唯一 Manifest 来源：YAML 保持稳定的基础信息，Go `Compose` 按需加入 Runtime、Capability、Entry、Schema Resource 和其他宿主贡献。Local Bundle 与 Remote Runner 都使用生成后的同一个 `Manifest()`。生成和添加前端共用清单路径。单独存在的旧 app/manifest/ 仍可读取，两个目录并存时会报错。
 
 ### 3.4 独立文件监听
 

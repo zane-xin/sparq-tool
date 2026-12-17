@@ -233,29 +233,42 @@ func Manifest() plugin.Manifest {
 	return GoGenerateResult{Output: filepath.Clean(output), Content: content}, nil
 }
 
-func resolveManifestModule(pluginDir string) (string, bool, error) {
-	for _, relativeDir := range []string{appManifestModuleDirName, ManifestModuleDirName} {
-		manifestDir := filepath.Join(pluginDir, filepath.FromSlash(relativeDir))
-		info, err := os.Stat(manifestDir)
+// ResolveManifestDir 供清单生成和前端扩展共用，避免读写不同的清单。
+func ResolveManifestDir(pluginDir string) (string, error) {
+	selected := ""
+	for _, relative := range []string{ManifestModuleDirName, appManifestModuleDirName} {
+		dir := filepath.Join(pluginDir, filepath.FromSlash(relative))
+		info, err := os.Stat(dir)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return "", false, fmt.Errorf("检查插件 Manifest 模块 %s: %w", manifestDir, err)
+			return "", fmt.Errorf("检查插件 Manifest 模块 %s: %w", dir, err)
 		}
 		if !info.IsDir() {
-			return "", false, fmt.Errorf("插件 Manifest 模块必须是目录: %s", manifestDir)
+			return "", fmt.Errorf("插件 Manifest 模块必须是目录: %s", dir)
 		}
-		if err := validateManifestComposeFunction(manifestDir); err != nil {
-			return "", false, err
+		if selected != "" {
+			return "", fmt.Errorf("插件 %s 同时包含 manifest 和 app/manifest，请只保留一份清单", pluginDir)
 		}
-		modulePath, err := readGoModulePath(filepath.Join(pluginDir, "go.mod"))
-		if err != nil {
-			return "", false, err
-		}
-		return path.Join(modulePath, relativeDir), true, nil
+		selected = relative
 	}
-	return "", false, nil
+	return selected, nil
+}
+
+func resolveManifestModule(pluginDir string) (string, bool, error) {
+	relative, err := ResolveManifestDir(pluginDir)
+	if err != nil || relative == "" {
+		return "", false, err
+	}
+	if err := validateManifestComposeFunction(filepath.Join(pluginDir, filepath.FromSlash(relative))); err != nil {
+		return "", false, err
+	}
+	modulePath, err := readGoModulePath(filepath.Join(pluginDir, "go.mod"))
+	if err != nil {
+		return "", false, err
+	}
+	return path.Join(modulePath, relative), true, nil
 }
 
 func isRegularFile(path string) bool {

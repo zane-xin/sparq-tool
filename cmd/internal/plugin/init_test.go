@@ -66,8 +66,8 @@ func TestInitCommandPassesCodeAndFlags(t *testing.T) {
 	}
 	assertCommandFileContains(t, target, "plugin.yaml", `name: "内容管理"`)
 	assertCommandFileContains(t, target, "go.mod", "module example.com/acme/cms")
-	assertCommandFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeLocal")
-	assertCommandFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertCommandFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
+	assertCommandFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
 	if _, err := os.Stat(filepath.Join(target, "cmd", "cms", "main.go")); err != nil {
 		t.Fatalf("expected HTTP entry: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestInitCommandCreatesFrontendWhenRequested(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("plugin init --with-frontend failed: %v", err)
 	}
-	assertCommandFileContains(t, target, filepath.Join("app", "manifest", "manifest.go"), "plugin.ComponentKindFrontend")
+	assertCommandFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.ComponentKindFrontend")
 	assertCommandFileContains(t, target, filepath.Join("frontend", "package.json"), "@sparqjs/plugin-catalog-frontend")
 	if !strings.Contains(output.String(), "sparq.dev.example.yaml") ||
 		!strings.Contains(output.String(), "另存为 sparq.dev.yaml") {

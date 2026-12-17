@@ -42,7 +42,15 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		return "", fmt.Errorf("插件缺少 go.mod: %w", err)
 	}
-	manifestPath := filepath.Join(root, "app", "manifest", "manifest.go")
+	relative, err := manifest.ResolveManifestDir(root)
+	if err != nil {
+		return "", err
+	}
+	if relative == "" {
+		return "", fmt.Errorf("插件缺少 manifest/manifest.go: %s", root)
+	}
+	dir := filepath.Join(root, filepath.FromSlash(relative))
+	manifestPath := filepath.Join(dir, "manifest.go")
 	manifestSource, packageName, err := prepareManifestSource(manifestPath)
 	if err != nil {
 		return "", err
@@ -65,7 +73,7 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		return "", fmt.Errorf("检查前端目录失败: %w", statErr)
 	}
 
-	helperPath := filepath.Join(root, "app", "manifest", "frontend.go")
+	helperPath := filepath.Join(dir, "frontend.go")
 	if _, err := os.Stat(helperPath); err == nil {
 		return "", fmt.Errorf("前端 Manifest 辅助文件已存在，不会覆盖: %s", helperPath)
 	} else if !os.IsNotExist(err) {
@@ -149,7 +157,7 @@ func prepareManifestSource(path string) ([]byte, string, error) {
 	source, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, "", fmt.Errorf("插件缺少 app/manifest/manifest.go: %s", path)
+			return nil, "", fmt.Errorf("插件缺少 Manifest 源文件: %s", path)
 		}
 		return nil, "", fmt.Errorf("读取插件 Manifest 源文件失败: %w", err)
 	}

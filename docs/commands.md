@@ -105,15 +105,15 @@ plugin.yaml
 go.mod
 README.md
 bootstrap.go
-app/lifecycle/register.go
-app/lifecycle/instance.go
-app/manifest/manifest.go
+bootstrap/register.go
+bootstrap/instance.go
+manifest/manifest.go
 manifest_gen.go
 cmd/<plugin>/main.go       # 默认生成；显式 local 时不生成
 sparq.dev.example.yaml     # HTTP runtime 的静态联调配置模板
 ```
 
-`plugin.yaml` 只保存基础应用信息；`metadata.authors` 表示插件发布者或维护者，应由插件开发者显式填写，不与执行安装的宿主用户绑定。组件、Runtime、Capability、Entry 和 Contribution 在 `app/manifest/manifest.go` 的 `Compose` 中按需声明。脚手架只创建协议要求的生命周期实例，不预设 Capability、Provider、Route 或 Controller；出现真实能力后再创建对应目录并补充 Manifest。`http` Runtime 表示后端组件可以通过 Remote HTTP 运行，不等于插件直接提供 HTTP Route。`sparq.dev.example.yaml` 是固定模板，不包含初始化所在 workspace 的路径；按逐字段注释修改后另存为 `sparq.dev.yaml`，再交给 `sparq-tool dev` 使用。
+`plugin.yaml` 只保存基础应用信息；`metadata.authors` 表示插件发布者或维护者，应由插件开发者显式填写，不与执行安装的宿主用户绑定。组件、Runtime、Capability、Entry 和 Contribution 在 `manifest/manifest.go` 的 `Compose` 中按需声明。脚手架只创建协议要求的生命周期实例，不预设 Capability、Provider、Route 或 Controller；出现真实能力后再创建对应目录并补充 Manifest。`http` Runtime 表示后端组件可以通过 Remote HTTP 运行，不等于插件直接提供 HTTP Route。`sparq.dev.example.yaml` 是固定模板，不包含初始化所在 workspace 的路径；按逐字段注释修改后另存为 `sparq.dev.yaml`，再交给 `sparq-tool dev` 使用。
 
 `--with-frontend` 还会生成 Vue/Vite 工程。开发服务器使用 `/plugins/<code>/` 入口；生产构建使用相对 `base`，使入口、路由级 chunk 和延迟加载样式能够由宿主发布到任意 `/{admin_path}/plugin-assets/<code>@<version>/` 目录：
 

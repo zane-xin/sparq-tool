@@ -169,9 +169,9 @@ func pluginFiles(data pluginTemplateData) map[string]string {
 		"go.mod":       goModTemplate,
 		"README.md":    readmeTemplate,
 		"bootstrap.go": bootstrapTemplate,
-		filepath.Join("app", "lifecycle", "register.go"): registerTemplate,
-		filepath.Join("app", "lifecycle", "instance.go"): instanceTemplate,
-		filepath.Join("app", "manifest", "manifest.go"):  manifestModuleTemplate,
+		filepath.Join("bootstrap", "register.go"): registerTemplate,
+		filepath.Join("bootstrap", "instance.go"): instanceTemplate,
+		filepath.Join("manifest", "manifest.go"):  manifestModuleTemplate,
 	}
 	if data.HasHTTP {
 		files[filepath.Join("cmd", data.Name, "main.go")] = remoteMainTemplate
