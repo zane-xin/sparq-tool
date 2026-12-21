@@ -88,35 +88,14 @@ type CapabilitySet struct {
 
 // ContributionManifest 是插件 Manifest 源文件集合的结构化输入模型，转换后再进入稳定 runtime 协议。
 type ContributionManifest struct {
-	Version           uint64                                   `json:"version" yaml:"version"`
-	Features          []permissionprotocol.FeatureContribution `json:"features,omitempty" yaml:"features,omitempty"`
-	Menus             []MenuItemContributionManifest           `json:"menus,omitempty" yaml:"menus,omitempty"`
-	SchemaResources   []SchemaResourceContributionManifest     `json:"schema_resources,omitempty" yaml:"schema_resources,omitempty"`
-	Settings          []settingsprotocol.Contribution          `json:"settings,omitempty" yaml:"settings,omitempty"`
-	SettingsTemplates []SettingsTemplateContributionManifest   `json:"settings_templates,omitempty" yaml:"settings_templates,omitempty"`
-	DesignExtensions  []plugin.DesignFlowContribution          `json:"design_extensions,omitempty" yaml:"design_extensions,omitempty"`
-	DashboardWidgets  []plugin.DashboardWidgetContribution     `json:"dashboard_widgets,omitempty" yaml:"dashboard_widgets,omitempty"`
-}
-
-// SettingsTemplateContributionManifest accepts a structured YAML schema and converts it to the runtime JSON payload.
-type SettingsTemplateContributionManifest struct {
-	Code              string                        `json:"code" yaml:"code"`
-	Title             string                        `json:"title" yaml:"title"`
-	Description       string                        `json:"description,omitempty" yaml:"description,omitempty"`
-	Source            string                        `json:"source,omitempty" yaml:"source,omitempty"`
-	OwnerCode         string                        `json:"owner_code,omitempty" yaml:"owner_code,omitempty"`
-	SchemaVersion     uint32                        `json:"schema_version" yaml:"schema_version"`
-	Schema            SettingsSchemaPayloadManifest `json:"schema" yaml:"schema"`
-	ActivationMode    string                        `json:"activation_mode,omitempty" yaml:"activation_mode,omitempty"`
-	CatalogVisibility string                        `json:"catalog_visibility,omitempty" yaml:"catalog_visibility,omitempty"`
-	ReadPermission    string                        `json:"read_permission,omitempty" yaml:"read_permission,omitempty"`
-	WritePermission   string                        `json:"write_permission,omitempty" yaml:"write_permission,omitempty"`
-}
-
-// SettingsSchemaPayloadManifest is the author-facing representation of a Settings schema payload.
-type SettingsSchemaPayloadManifest struct {
-	Format string `json:"format" yaml:"format"`
-	Data   any    `json:"data" yaml:"data"`
+	Version           uint64                                                      `json:"version" yaml:"version"`
+	Features          []permissionprotocol.FeatureContribution                    `json:"features,omitempty" yaml:"features,omitempty"`
+	Menus             []MenuItemContributionManifest                              `json:"menus,omitempty" yaml:"menus,omitempty"`
+	SchemaResources   []SchemaResourceContributionManifest                        `json:"schema_resources,omitempty" yaml:"schema_resources,omitempty"`
+	Settings          SettingsDeclarations[settingsprotocol.Contribution]         `json:"settings,omitempty" yaml:"settings,omitempty"`
+	SettingsTemplates SettingsDeclarations[settingsprotocol.TemplateContribution] `json:"settings_templates,omitempty" yaml:"settings_templates,omitempty"`
+	DesignExtensions  []plugin.DesignFlowContribution                             `json:"design_extensions,omitempty" yaml:"design_extensions,omitempty"`
+	DashboardWidgets  []plugin.DashboardWidgetContribution                        `json:"dashboard_widgets,omitempty" yaml:"dashboard_widgets,omitempty"`
 }
 
 type SchemaResourceContributionManifest struct {
@@ -385,25 +364,13 @@ func cloneFrontend(frontend *plugin.FrontendManifest) *plugin.FrontendManifest {
 func (input ContributionManifest) protocolManifest() (plugin.ContributionManifest, error) {
 	output := plugin.ContributionManifest{
 		Version: input.Version, Features: input.Features,
-		Settings:         append([]settingsprotocol.Contribution(nil), input.Settings...),
-		DesignExtensions: append([]plugin.DesignFlowContribution(nil), input.DesignExtensions...),
-		DashboardWidgets: append([]plugin.DashboardWidgetContribution(nil), input.DashboardWidgets...),
-	}
-	for _, template := range input.SettingsTemplates {
-		schemaData, err := json.Marshal(template.Schema.Data)
-		if err != nil {
-			return plugin.ContributionManifest{}, fmt.Errorf("编码 Settings 模板 %s Schema: %w", template.Code, err)
-		}
-		output.SettingsTemplates = append(output.SettingsTemplates, settingsprotocol.TemplateContribution{
-			Code: template.Code, Title: template.Title, Description: template.Description,
-			Source: template.Source, OwnerCode: template.OwnerCode, SchemaVersion: template.SchemaVersion,
-			Schema:         &settingsprotocol.SchemaPayload{Format: template.Schema.Format, Data: schemaData},
-			ActivationMode: template.ActivationMode, CatalogVisibility: template.CatalogVisibility,
-			ReadPermission: template.ReadPermission, WritePermission: template.WritePermission,
-		})
+		Settings:          append([]settingsprotocol.Contribution(nil), input.Settings...),
+		SettingsTemplates: append([]settingsprotocol.TemplateContribution(nil), input.SettingsTemplates...),
+		DesignExtensions:  append([]plugin.DesignFlowContribution(nil), input.DesignExtensions...),
+		DashboardWidgets:  append([]plugin.DashboardWidgetContribution(nil), input.DashboardWidgets...),
 	}
 	for _, resource := range input.SchemaResources {
-		schemaPayload, err := json.Marshal(resource.Schema)
+		schemaPayload, err := json.Marshal(resource.Schema, json.Deterministic(true))
 		if err != nil {
 			return plugin.ContributionManifest{}, fmt.Errorf("编码 Schema 资源 %s: %w", resource.Resource, err)
 		}

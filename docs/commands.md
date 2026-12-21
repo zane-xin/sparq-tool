@@ -174,10 +174,36 @@ spec.capabilities
 spec.contributions.version
 spec.contributions.features
 spec.contributions.schema_resources
+spec.contributions.settings
+spec.contributions.settings_templates
 spec.contributions.menus
 ```
 
-`spec.contributions.version` 是插件 Contribution repository 使用的单调正整数，不使用 `metadata.version` 的 semver 字符串替代。`features` 按功能场景组织权限动作，`menus` 是扁平数组；菜单中的 `entry_code` 必须引用当前清单 `spec.entries[].name`，`parent_code` 只能引用当前清单声明的 `dir`。页面菜单必须通过 `feature_code + entry_permission_action` 引用 `usage_role: entry` 的权限，同一 Feature 的多个菜单必须共用一个进入权限。`dashboard-widget` 和 `field-editor` capability 必须引用 `component` entry，`admin-page` capability 不能引用 `component` entry。Feature、菜单项和 capability 必须使用稳定 code，每个权限动作必须声明 `usage_role` 和 `data_scope_policy`。
+仅声明权限、菜单、Schema 资源、设置或设置模板时，可省略 `spec.contributions.version`。运行时清单包含通知场景、通知提供者或验证码场景时，仍需提供单调递增的正整数版本。插件包的 `metadata.version` 单独维护。
+
+`settings` 和 `settings_templates` 直接声明配置内容，不填写 `schema_version`。以下是使用 YAML 声明报表设置的片段，省略了插件元数据和运行时声明：
+
+```yaml
+spec:
+  contributions:
+    settings:
+      - code: reports.display
+        title: 报表设置
+        exposure: public
+        extension_policy: closed
+        activation_mode: immediate
+        schema:
+          format: sparq-schema/v1
+          data:
+            name: reports.display
+            title: 报表设置
+            fields:
+              - {name: title, label: 标题, formable: true, type: string, default: Reports}
+```
+
+修改字段默认值后，在插件根目录运行 `sparq-tool manifest generate plugin.yaml` 更新生成文件。宿主按配置内容维护定义版本。
+
+`features` 按功能场景组织权限动作，`menus` 是扁平数组；菜单中的 `entry_code` 必须引用当前清单 `spec.entries[].name`，`parent_code` 只能引用当前清单声明的 `dir`。页面菜单必须通过 `feature_code + entry_permission_action` 引用 `usage_role: entry` 的权限，同一 Feature 的多个菜单必须共用一个进入权限。`dashboard-widget` 和 `field-editor` capability 必须引用 `component` entry，`admin-page` capability 不能引用 `component` entry。Feature、菜单项和 capability 必须使用稳定 code，每个权限动作必须声明 `usage_role` 和 `data_scope_policy`。
 
 Schema Resource 不写入 YAML，必须使用插件内 JSON 文件：
 

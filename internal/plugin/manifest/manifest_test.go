@@ -124,7 +124,6 @@ spec:
   provides:
     capabilities: [reports.summary]
   contributions:
-    version: 1
     features:
       - code: reports.tag
         name: Report tags
@@ -930,6 +929,62 @@ spec:
 	}
 }
 
+func TestGenerateGoTracksSettingsContentWithoutExplicitVersions(t *testing.T) {
+	const source = `
+apiVersion: sparq.io/v1
+kind: Plugin
+metadata: {id: reports, code: reports, name: Reports, version: 1.0.0}
+sparq:
+  protocol: ">=0.1.0 <0.2.0"
+spec:
+  runtime:
+    supported: [local]
+  contributions:
+    settings:
+      - code: reports.display
+        title: 报表设置
+        exposure: public
+        extension_policy: closed
+        activation_mode: immediate
+        schema:
+          format: sparq-schema/v1
+          data:
+            name: reports.display
+            title: 报表设置
+            fields:
+              - {name: title, label: 标题, formable: true, type: string, default: Reports}
+`
+	path := writeManifest(t, source)
+	options := GoGenerateOptions{ManifestPath: path, PackageName: "reports"}
+	generate := func() GoGenerateResult {
+		t.Helper()
+		result, err := GenerateGo(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	initial := generate()
+	if strings.Contains(string(initial.Content), "schema_version") || !strings.Contains(string(initial.Content), "immediate") {
+		t.Fatalf("generated settings = %s", initial.Content)
+	}
+	if err := WriteGo(initial); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, strings.Replace(source, "type: string, default: Reports", "default: Reports, type: string", 1))
+	if err := CheckGo(generate()); err != nil {
+		t.Fatalf("reordering schema keys changed generated settings: %v", err)
+	}
+	writeFile(t, path, strings.Replace(source, "default: Reports", "default: Statistics", 1))
+	if err := CheckGo(generate()); err == nil {
+		t.Fatal("changing a field default must invalidate the generated manifest")
+	}
+	writeFile(t, path, strings.Replace(source, "exposure: public", "schema_version: 2", 1))
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "schema_version") {
+		t.Fatalf("expected unknown setting field error, got %v", err)
+	}
+}
+
 func TestLoadSettingsTemplateContribution(t *testing.T) {
 	path := writeManifest(t, `
 apiVersion: sparq.io/v1
@@ -945,12 +1000,13 @@ spec:
   runtime:
     supported: [local]
   contributions:
-    version: 1
     settings_templates:
       - code: auth.external.github
         title: GitHub 登录
-        schema_version: 1
         activation_mode: immediate
+        instances:
+          - code: github-main
+            title: 默认客户端
         schema:
           format: sparq-schema/v1
           data:
@@ -970,8 +1026,9 @@ spec:
 		protocolManifest.Contributions.SettingsTemplates[0].Code != "auth.external.github" {
 		t.Fatalf("settings templates = %#v", protocolManifest.Contributions.SettingsTemplates)
 	}
-	if !jsontext.Value(protocolManifest.Contributions.SettingsTemplates[0].Schema.Data).IsValid() {
-		t.Fatalf("settings template schema = %s", protocolManifest.Contributions.SettingsTemplates[0].Schema.Data)
+	template := protocolManifest.Contributions.SettingsTemplates[0]
+	if !jsontext.Value(template.Schema.Data).IsValid() || len(template.Instances) != 1 || template.Instances[0].Code != "github-main" {
+		t.Fatalf("settings template = %#v", template)
 	}
 }
 
