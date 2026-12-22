@@ -111,9 +111,16 @@ func (client Client) BuildManifest(ctx context.Context, credentials Credentials)
 	return result, err
 }
 
-func (client Client) Operation(ctx context.Context, credentials Credentials, id string) (Operation, error) {
+func (client Client) operation(ctx context.Context, credentials Credentials, task Operation) (Operation, error) {
+	path := "/admin-api/installation-operations/"
+	if task.Kind == "theme" {
+		path = "/admin-api/site/themes/installation-operations/"
+		if task.Action == "rollback" {
+			path = "/admin-api/site/themes/rollback-operations/"
+		}
+	}
 	var result Operation
-	err := client.request(ctx, credentials, http.MethodGet, "/admin-api/installation-operations/"+url.PathEscape(id), nil, &result)
+	err := client.request(ctx, credentials, http.MethodGet, path+url.PathEscape(task.ID), nil, &result)
 	return result, err
 }
 
@@ -124,7 +131,7 @@ func (client Client) WaitOperation(ctx context.Context, credentials Credentials,
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		current, err := client.Operation(ctx, credentials, operation.ID)
+		current, err := client.operation(ctx, credentials, operation)
 		if err != nil {
 			return Operation{}, err
 		}

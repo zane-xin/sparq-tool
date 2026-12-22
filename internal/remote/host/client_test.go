@@ -57,3 +57,25 @@ func jsonResponse(body string) *http.Response {
 		StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)),
 	}
 }
+
+func TestWaitOperationUsesSubmittedKindAndAction(t *testing.T) {
+	for _, test := range []struct{ kind, action, path string }{
+		{"theme", "install", "/admin-api/site/themes/installation-operations/abc"},
+		{"theme", "update", "/admin-api/site/themes/installation-operations/abc"},
+		{"theme", "rollback", "/admin-api/site/themes/rollback-operations/abc"},
+		{"plugin", "rollback", "/admin-api/installation-operations/abc"},
+	} {
+		t.Run(test.kind+"-"+test.action, func(t *testing.T) {
+			client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Path != test.path {
+					t.Fatalf("查询任务使用了错误的接口 %s %s", req.Method, req.URL.Path)
+				}
+				return jsonResponse(`{"code":0,"data":{"id":"abc","status":"succeeded"}}`), nil
+			})})
+			result, err := client.WaitOperation(t.Context(), Credentials{Endpoint: "https://host.example.com", Token: "test-token"}, Operation{ID: "abc", Kind: test.kind, Action: test.action})
+			if err != nil || result.Status != "succeeded" {
+				t.Fatalf("查询结果 %+v，错误 %v", result, err)
+			}
+		})
+	}
+}
