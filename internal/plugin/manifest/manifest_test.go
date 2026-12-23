@@ -870,7 +870,7 @@ spec:
       - code: admin.reports
         type: page
         title: Reports
-        badge_key: notification.unread
+        badge_key: notify.unread
         sort: 30
         visible: true
         enabled: true
@@ -900,7 +900,7 @@ spec:
 	if payload := string(protocolManifest.Contributions.Menus[0].EntryPayload); payload != `{"view":"summary"}` {
 		t.Fatalf("entry payload = %q", payload)
 	}
-	if key := protocolManifest.Contributions.Menus[0].BadgeKey; key != "notification.unread" {
+	if key := protocolManifest.Contributions.Menus[0].BadgeKey; key != "notify.unread" {
 		t.Fatalf("menu badge_key = %q", key)
 	}
 	if len(protocolManifest.Contributions.SchemaResources) != 1 ||
