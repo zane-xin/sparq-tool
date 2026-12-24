@@ -20,7 +20,7 @@ const goModTemplate = `module {{ .Module }}
 
 go 1.27.0
 
-require github.com/zane-xin/sparq-protocol v0.15.0
+require github.com/zane-xin/sparq-protocol v0.15.1
 `
 
 const buildConfigTemplate = `version: 1

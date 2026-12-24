@@ -52,7 +52,7 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	assertFileContains(t, target, "README.md", "`metadata.authors` 表示插件发布者或维护者")
 	assertFileExcludes(t, target, "README.md", ".hello", "GET /hello", "internal/register.go")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
-	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.15.0")
+	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.15.1")
 	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
 	assertFileContains(t, target, "bootstrap.go", "return bootstrap.Register(ctx, runtime)")
 	assertFileContains(t, target, filepath.Join("bootstrap", "register.go"), "return Instance{}, nil")
