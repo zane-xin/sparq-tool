@@ -35,7 +35,7 @@ type LifecycleSession struct {
 	Component      string   `json:"component"`
 	SourceDigest   string   `json:"source_digest"`
 	ManifestDigest string   `json:"manifest_digest"`
-	Permissions    []string `json:"permissions"`
+	Perms          []string `json:"perms"`
 	ExpiresAt      string   `json:"expires_at"`
 }
 

@@ -21,7 +21,7 @@ func (item *Manifest) loadSchemaResourceFiles(root string) error {
 			return fmt.Errorf("%s.file: Schema Resource 必须通过插件内 JSON 文件声明", fieldPath)
 		}
 		if hasInlineSchemaResource(resource) {
-			return fmt.Errorf("%s.file: file 不能与 resource、table_name、schema 或 action_permissions 同时声明", fieldPath)
+			return fmt.Errorf("%s.file: file 不能与 resource、table_name、schema 或 action_perms 同时声明", fieldPath)
 		}
 		reference, filename, err := resolveSchemaResourceFile(root, resource.File)
 		if err != nil {
@@ -52,7 +52,7 @@ func (item *Manifest) loadSchemaResourceFiles(root string) error {
 }
 
 func hasInlineSchemaResource(resource SchemaResourceContributionManifest) bool {
-	return resource.Resource != "" || resource.TableName != "" || resource.Schema != nil || resource.ActionPermissions != nil
+	return resource.Resource != "" || resource.TableName != "" || resource.Schema != nil || resource.ActionPerms != nil
 }
 
 func resolveSchemaResourceFile(root string, reference string) (string, string, error) {

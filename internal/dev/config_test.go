@@ -315,7 +315,7 @@ func TestDevTokenClientRequestsAndRevokesToken(t *testing.T) {
 				t.Fatalf("token authorization = %q", request.Header.Get("Authorization"))
 			}
 			var input devTokenRequest
-			if err := json.UnmarshalRead(request.Body, &input); err != nil || input.Plugin != "cms" || len(input.Permissions) != 1 || input.Permissions[0] != "dev.frontend" {
+			if err := json.UnmarshalRead(request.Body, &input); err != nil || input.Plugin != "cms" || len(input.Perms) != 1 || input.Perms[0] != "dev.frontend" {
 				t.Fatalf("token request = %+v, error = %v", input, err)
 			}
 			_ = json.MarshalEncode(jsontext.NewEncoder(response), devTokenResponse{

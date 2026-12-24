@@ -254,7 +254,7 @@ frontend:
 - runtime 支持模式。
 - capabilities 提供和依赖。
 - frontend entry。
-- Permission、Schema Resource、Menu contribution 及其单调版本。
+- Perm、Schema Resource、Menu contribution 及其单调版本。
 - 使用插件内 JSON 文件保存并由主清单引用 Schema Resource。
 
 仍需逐步补充：

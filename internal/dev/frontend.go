@@ -14,9 +14,9 @@ import (
 )
 
 type devTokenRequest struct {
-	Actor       string   `json:"actor"`
-	Permissions []string `json:"permissions"`
-	Plugin      string   `json:"plugin"`
+	Actor  string   `json:"actor"`
+	Perms  []string `json:"perms"`
+	Plugin string   `json:"plugin"`
 }
 
 type devTokenResponse struct {
@@ -39,7 +39,7 @@ func requestDevToken(ctx context.Context, endpoint, devSecret, pluginID string) 
 	if err != nil {
 		return devTokenResponse{}, err
 	}
-	body, err := json.Marshal(devTokenRequest{Actor: "admin", Permissions: []string{"dev.frontend"}, Plugin: pluginID})
+	body, err := json.Marshal(devTokenRequest{Actor: "admin", Perms: []string{"dev.frontend"}, Plugin: pluginID})
 	if err != nil {
 		return devTokenResponse{}, err
 	}

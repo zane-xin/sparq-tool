@@ -44,7 +44,7 @@ spec:
       kind: dashboard-widget
       title: CMS Summary
       entry: summary
-      required_permissions:
+      required_perms:
         - cms.summary.view
   contributions:
     version: 2
@@ -54,7 +54,7 @@ spec:
         description: Read CMS summary metrics
         module: cms
         resource: summary
-        permissions:
+        perms:
           - action: view
             name: View CMS summary
             usage_role: entry
@@ -71,7 +71,7 @@ spec:
         entry_payload:
           route: /articles
         feature_code: cms.summary
-        entry_permission_action: view
+        entry_perm_action: view
 `)
 	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
 	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "bootstrap.go"), "package cms\n")

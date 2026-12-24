@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	menuprotocol "github.com/zane-xin/sparq-protocol/contracts/menu"
-	permissionprotocol "github.com/zane-xin/sparq-protocol/contracts/permission"
+	permprotocol "github.com/zane-xin/sparq-protocol/contracts/perm"
 	settingsprotocol "github.com/zane-xin/sparq-protocol/contracts/settings"
 	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-protocol/protocol"
@@ -89,7 +89,7 @@ type CapabilitySet struct {
 // ContributionManifest 是插件 Manifest 源文件集合的结构化输入模型，转换后再进入稳定 runtime 协议。
 type ContributionManifest struct {
 	Version           uint64                                                      `json:"version" yaml:"version"`
-	Features          []permissionprotocol.FeatureContribution                    `json:"features,omitempty" yaml:"features,omitempty"`
+	Features          []permprotocol.FeatureContribution                          `json:"features,omitempty" yaml:"features,omitempty"`
 	Menus             []MenuItemContributionManifest                              `json:"menus,omitempty" yaml:"menus,omitempty"`
 	SchemaResources   []SchemaResourceContributionManifest                        `json:"schema_resources,omitempty" yaml:"schema_resources,omitempty"`
 	Settings          SettingsDeclarations[settingsprotocol.Contribution]         `json:"settings,omitempty" yaml:"settings,omitempty"`
@@ -99,29 +99,29 @@ type ContributionManifest struct {
 }
 
 type SchemaResourceContributionManifest struct {
-	File              string                    `json:"file,omitempty" yaml:"file,omitempty"`
-	Resource          string                    `json:"resource" yaml:"resource"`
-	TableName         string                    `json:"table_name,omitempty" yaml:"table_name,omitempty"`
-	MigrationOwner    string                    `json:"migration_owner,omitempty" yaml:"migration_owner,omitempty"`
-	RuntimeOwner      plugin.SchemaRuntimeOwner `json:"runtime_owner,omitempty" yaml:"runtime_owner,omitempty"`
-	Schema            any                       `json:"schema" yaml:"schema"`
-	ActionPermissions map[string]string         `json:"action_permissions" yaml:"action_permissions"`
+	File           string                    `json:"file,omitempty" yaml:"file,omitempty"`
+	Resource       string                    `json:"resource" yaml:"resource"`
+	TableName      string                    `json:"table_name,omitempty" yaml:"table_name,omitempty"`
+	MigrationOwner string                    `json:"migration_owner,omitempty" yaml:"migration_owner,omitempty"`
+	RuntimeOwner   plugin.SchemaRuntimeOwner `json:"runtime_owner,omitempty" yaml:"runtime_owner,omitempty"`
+	Schema         any                       `json:"schema" yaml:"schema"`
+	ActionPerms    map[string]string         `json:"action_perms" yaml:"action_perms"`
 }
 
 type MenuItemContributionManifest struct {
-	Code                  string                `json:"code" yaml:"code"`
-	ParentCode            string                `json:"parent_code,omitempty" yaml:"parent_code,omitempty"`
-	Type                  menuprotocol.ItemType `json:"type" yaml:"type"`
-	Title                 string                `json:"title" yaml:"title"`
-	Icon                  string                `json:"icon,omitempty" yaml:"icon,omitempty"`
-	BadgeKey              string                `json:"badge_key,omitempty" yaml:"badge_key,omitempty"`
-	Sort                  int64                 `json:"sort" yaml:"sort"`
-	Visible               bool                  `json:"visible" yaml:"visible"`
-	Enabled               bool                  `json:"enabled" yaml:"enabled"`
-	EntryCode             string                `json:"entry_code,omitempty" yaml:"entry_code,omitempty"`
-	EntryPayload          any                   `json:"entry_payload,omitzero" yaml:"entry_payload,omitempty"`
-	FeatureCode           string                `json:"feature_code,omitempty" yaml:"feature_code,omitempty"`
-	EntryPermissionAction string                `json:"entry_permission_action,omitempty" yaml:"entry_permission_action,omitempty"`
+	Code            string                `json:"code" yaml:"code"`
+	ParentCode      string                `json:"parent_code,omitempty" yaml:"parent_code,omitempty"`
+	Type            menuprotocol.ItemType `json:"type" yaml:"type"`
+	Title           string                `json:"title" yaml:"title"`
+	Icon            string                `json:"icon,omitempty" yaml:"icon,omitempty"`
+	BadgeKey        string                `json:"badge_key,omitempty" yaml:"badge_key,omitempty"`
+	Sort            int64                 `json:"sort" yaml:"sort"`
+	Visible         bool                  `json:"visible" yaml:"visible"`
+	Enabled         bool                  `json:"enabled" yaml:"enabled"`
+	EntryCode       string                `json:"entry_code,omitempty" yaml:"entry_code,omitempty"`
+	EntryPayload    any                   `json:"entry_payload,omitzero" yaml:"entry_payload,omitempty"`
+	FeatureCode     string                `json:"feature_code,omitempty" yaml:"feature_code,omitempty"`
+	EntryPermAction string                `json:"entry_perm_action,omitempty" yaml:"entry_perm_action,omitempty"`
 }
 
 // Load 读取并校验插件清单。
@@ -377,7 +377,7 @@ func (input ContributionManifest) protocolManifest() (plugin.ContributionManifes
 		output.SchemaResources = append(output.SchemaResources, plugin.SchemaResourceContribution{
 			Resource: resource.Resource, TableName: resource.TableName, MigrationOwner: resource.MigrationOwner,
 			RuntimeOwner: resource.RuntimeOwner, Schema: schemaPayload,
-			ActionPermissions: resource.ActionPermissions,
+			ActionPerms: resource.ActionPerms,
 		})
 	}
 	for _, item := range input.Menus {
@@ -388,7 +388,7 @@ func (input ContributionManifest) protocolManifest() (plugin.ContributionManifes
 		output.Menus = append(output.Menus, menuprotocol.ItemContribution{
 			Code: item.Code, ParentCode: item.ParentCode, Type: item.Type, Title: item.Title, Icon: item.Icon, BadgeKey: item.BadgeKey,
 			Sort: item.Sort, Visible: item.Visible, Enabled: item.Enabled, EntryCode: item.EntryCode,
-			EntryPayload: payload, FeatureCode: item.FeatureCode, EntryPermissionAction: item.EntryPermissionAction,
+			EntryPayload: payload, FeatureCode: item.FeatureCode, EntryPermAction: item.EntryPermAction,
 		})
 	}
 	return output, nil

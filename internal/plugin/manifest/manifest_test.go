@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	permissionprotocol "github.com/zane-xin/sparq-protocol/contracts/permission"
+	permprotocol "github.com/zane-xin/sparq-protocol/contracts/perm"
 	"github.com/zane-xin/sparq-protocol/plugin"
 )
 
@@ -129,7 +129,7 @@ spec:
         name: Report tags
         module: reports
         resource: tag
-        permissions:
+        perms:
           - action: list
             name: View report tags
             usage_role: entry
@@ -146,7 +146,7 @@ spec:
   "resource": "reports.tag",
   "table_name": "reports_tags",
   "schema": {"name": "tag", "title": "Tag"},
-  "action_permissions": {"list": "reports.tag.list"}
+  "action_perms": {"list": "reports.tag.list"}
 }`)
 	if err := os.WriteFile(filepath.Join(dir, "bootstrap.go"), []byte("package reports\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -724,7 +724,7 @@ func TestLoadRejectsInvalidExternalSchemaResource(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "schema", "reports.tag.schema.json"), `{
   "resource": "reports.tag",
   "schema": {"name": "tag", "title": "Tag"},
-  "action_permissions": {"list": "reports.tag.list"},
+  "action_perms": {"list": "reports.tag.list"},
   "unknown": true
 }`)
 
@@ -756,7 +756,7 @@ func TestLoadRejectsInlineSchemaResource(t *testing.T) {
 	writeFile(t, manifestPath, strings.Replace(
 		validManifestWithSchemaFile("schema/reports.tag.schema.json"),
 		"      - file: schema/reports.tag.schema.json",
-		"      - resource: reports.tag\n        schema: {name: tag, title: Tag}\n        action_permissions: {list: reports.tag.list}",
+		"      - resource: reports.tag\n        schema: {name: tag, title: Tag}\n        action_perms: {list: reports.tag.list}",
 		1,
 	))
 
@@ -837,7 +837,7 @@ spec:
       kind: dashboard-widget
       title: Report Summary
       entry: summary
-      required_permissions:
+      required_perms:
         - admin.reports.view
   provides:
     capabilities:
@@ -859,11 +859,23 @@ spec:
         name: Reports
         module: admin
         resource: reports
-        permissions:
+        perms:
           - action: view
             name: View reports
             usage_role: entry
             data_scope_policy: required
+          - action: edit
+            name: Edit reports
+            usage_role: operation
+            data_scope_policy: required
+    settings:
+      - code: reports.display
+        title: 报表设置
+        read_perm: admin.reports.view
+        write_perm: admin.reports.edit
+        schema:
+          format: sparq-schema/v1
+          data: {name: reports.display, title: 报表设置, fields: []}
     schema_resources:
       - file: schema/reports.tag.schema.json
     menus:
@@ -878,19 +890,19 @@ spec:
         entry_payload:
           view: summary
         feature_code: admin.reports
-        entry_permission_action: view
+        entry_perm_action: view
 `)
 	writeFile(t, filepath.Join(filepath.Dir(path), "schema", "reports.tag.schema.json"), `{
   "resource": "reports.tag",
   "table_name": "reports_tags",
   "schema": {"name": "tag", "title": "Tag"},
-  "action_permissions": {"list": "admin.reports.view"}
+  "action_perms": {"list": "admin.reports.view"}
 }`)
 	item, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if item.Spec.Contributions.Version != 3 || item.Spec.Contributions.Features[0].Permissions[0].DataScopePolicy != permissionprotocol.DataScopeRequired {
+	if item.Spec.Contributions.Version != 3 || item.Spec.Contributions.Features[0].Perms[0].DataScopePolicy != permprotocol.DataScopeRequired {
 		t.Fatalf("unexpected contributions: %#v", item.Spec.Contributions)
 	}
 	protocolManifest, err := item.ProtocolManifest()
@@ -912,7 +924,7 @@ spec:
 		t.Fatalf("schema = %s, error = %v", schema, err)
 	}
 	if len(protocolManifest.Capabilities) != 1 || protocolManifest.Capabilities[0].Kind != "dashboard-widget" ||
-		protocolManifest.Capabilities[0].Entry != "summary" || len(protocolManifest.Capabilities[0].RequiredPermissions) != 1 {
+		protocolManifest.Capabilities[0].Entry != "summary" || len(protocolManifest.Capabilities[0].RequiredPerms) != 1 {
 		t.Fatalf("frontend capabilities = %#v", protocolManifest.Capabilities)
 	}
 	if len(protocolManifest.Provides) != 3 || protocolManifest.Provides[0].Capability != "reports.summary" ||
@@ -926,6 +938,15 @@ spec:
 	if len(protocolManifest.SiteDirectives) != 1 || protocolManifest.SiteDirectives[0].Name != "cate" ||
 		protocolManifest.SiteDirectives[0].Provider != "reports-site" {
 		t.Fatalf("site directives = %#v", protocolManifest.SiteDirectives)
+	}
+	generated, err := GenerateGo(GoGenerateOptions{ManifestPath: path, PackageName: "reports"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"perms", "entry_perm_action", "action_perms", "required_perms", "read_perm", "write_perm"} {
+		if !strings.Contains(string(generated.Content), `\"`+field+`\":`) {
+			t.Fatalf("生成的插件清单缺少权限字段 %q", field)
+		}
 	}
 }
 
@@ -1048,10 +1069,10 @@ spec:
     supported: [local]
   contributions:
     version: 1
-    permissionz: []
+    permz: []
 `)
 	_, err := Load(path)
-	if err == nil || !strings.Contains(err.Error(), "permissionz") {
+	if err == nil || !strings.Contains(err.Error(), "permz") {
 		t.Fatalf("expected unknown field error, got %v", err)
 	}
 }
@@ -1106,7 +1127,7 @@ spec:
         name: Report tags
         module: reports
         resource: tag
-        permissions:
+        perms:
           - action: list
             name: View report tags
             usage_role: entry

@@ -125,7 +125,7 @@ sparq.dev.example.yaml     # HTTP runtime 的静态联调配置模板
 sparq-tool plugin add frontend --path plugins/sparq-plugins-catalog
 ```
 
-命令会在插件目录内生成独立的 `frontend/` 工程、补充 Manifest 前端组件声明，并重新生成 `manifest_gen.go`。前端工程使用已发布的 `@sparqjs/plugin-sdk` 版本，不依赖 `sparq-frontend` workspace。目标前端目录非空、Manifest 已存在自定义前端声明或无法安全定位 `Compose` 时，命令会拒绝修改并提示手工处理。
+命令会在插件目录内生成独立的 `frontend/` 工程、补充 Manifest 前端组件声明，并重新生成 `manifest_gen.go`。新工程从 npm 安装 `@sparqjs/plugin-sdk` 和 `@sparqjs/vite-plugin` 的 `^0.8.0` 版本，不依赖 `sparq-frontend` workspace。插件通过 `runtime.client.perms.has(code)` 判断当前用户的权限。目标前端目录非空、Manifest 已存在自定义前端声明或无法安全定位 `Compose` 时，命令会拒绝修改并提示手工处理。
 
 ```text
 frontend/package.json
@@ -203,7 +203,9 @@ spec:
 
 修改字段默认值后，在插件根目录运行 `sparq-tool manifest generate plugin.yaml` 更新生成文件。宿主按配置内容维护定义版本。
 
-`features` 按功能场景组织权限动作，`menus` 是扁平数组；菜单中的 `entry_code` 必须引用当前清单 `spec.entries[].name`，`parent_code` 只能引用当前清单声明的 `dir`。页面菜单必须通过 `feature_code + entry_permission_action` 引用 `usage_role: entry` 的权限，同一 Feature 的多个菜单必须共用一个进入权限。`dashboard-widget` 和 `field-editor` capability 必须引用 `component` entry，`admin-page` capability 不能引用 `component` entry。Feature、菜单项和 capability 必须使用稳定 code，每个权限动作必须声明 `usage_role` 和 `data_scope_policy`。
+`spec.contributions.features[].perms` 按功能声明权限动作。每个动作必须指定 `usage_role` 和 `data_scope_policy`。前端能力和工作台组件用 `required_perms` 引用本插件声明的权限编码。设置和设置模板通过 `read_perm`、`write_perm` 指定读写权限。
+
+`menus` 是扁平数组。菜单中的 `entry_code` 必须引用当前清单 `spec.entries[].name`，`parent_code` 只能引用当前清单声明的 `dir`。页面菜单通过 `feature_code + entry_perm_action` 引用 `usage_role: entry` 的权限，同一 Feature 的多个菜单必须共用一个进入权限。`dashboard-widget` 和 `field-editor` capability 必须引用 `component` entry，`admin-page` capability 不能引用 `component` entry。Feature、菜单项和 capability 必须使用稳定 code。
 
 Schema Resource 不写入 YAML，必须使用插件内 JSON 文件：
 
@@ -225,7 +227,7 @@ spec:
     "title": "标签",
     "fields": []
   },
-  "action_permissions": {
+  "action_perms": {
     "list": "cms.tag.list"
   }
 }
