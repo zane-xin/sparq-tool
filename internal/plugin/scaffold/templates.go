@@ -20,7 +20,7 @@ const goModTemplate = `module {{ .Module }}
 
 go 1.27.0
 
-require github.com/zane-xin/sparq-protocol v0.0.0
+require github.com/zane-xin/sparq-protocol v0.13.0
 `
 
 const buildConfigTemplate = `version: 1
@@ -59,6 +59,7 @@ const readmeTemplate = `# {{ .Title }}
 ` + "```bash" + `
 sparq-tool manifest validate plugin.yaml
 sparq-tool manifest generate plugin.yaml --check
+go mod tidy
 go test ./...
 ` + "```" + `
 {{ if .HasHTTP }}
