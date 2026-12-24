@@ -26,8 +26,8 @@ func TestInitFrontendCreatesSingleVueEntry(t *testing.T) {
 	} {
 		assertFileExists(t, target, relative)
 	}
-	assertFileContains(t, target, "package.json", `"@sparqjs/plugin-sdk": "^0.8.0"`)
-	assertFileContains(t, target, "package.json", `"@sparqjs/vite-plugin": "^0.8.0"`)
+	assertFileContains(t, target, "package.json", `"@sparqjs/plugin-sdk": "^0.9.0"`)
+	assertFileContains(t, target, "package.json", `"@sparqjs/vite-plugin": "^0.9.0"`)
 	assertFileContains(t, target, "package.json", `"@types/node": "^22.0.0"`)
 	assertFileContains(t, target, "vite.config.ts", "base: command === 'serve' ? '/plugins/cms/' : './'")
 	assertFileContains(t, target, "vite.config.ts", "manifest: true")

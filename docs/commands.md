@@ -125,7 +125,7 @@ sparq.dev.example.yaml     # HTTP runtime 的静态联调配置模板
 sparq-tool plugin add frontend --path plugins/sparq-plugins-catalog
 ```
 
-命令会在插件目录内生成独立的 `frontend/` 工程、补充 Manifest 前端组件声明，并重新生成 `manifest_gen.go`。新工程从 npm 安装 `@sparqjs/plugin-sdk` 和 `@sparqjs/vite-plugin` 的 `^0.8.0` 版本，不依赖 `sparq-frontend` workspace。插件通过 `runtime.client.perms.has(code)` 判断当前用户的权限。目标前端目录非空、Manifest 已存在自定义前端声明或无法安全定位 `Compose` 时，命令会拒绝修改并提示手工处理。
+命令会在插件目录内生成独立的 `frontend/` 工程、补充 Manifest 前端组件声明，并重新生成 `manifest_gen.go`。新工程从 npm 安装 `@sparqjs/plugin-sdk` 和 `@sparqjs/vite-plugin` 的 `^0.9.0` 版本，不依赖 `sparq-frontend` workspace。插件通过 `runtime.client.perms.has(code)` 判断当前用户的权限。目标前端目录非空、Manifest 已存在自定义前端声明或无法安全定位 `Compose` 时，命令会拒绝修改并提示手工处理。
 
 ```text
 frontend/package.json

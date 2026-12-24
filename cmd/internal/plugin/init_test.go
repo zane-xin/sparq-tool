@@ -124,8 +124,8 @@ func TestInitCommandCreatesStandaloneFrontendPluginWithoutWorkspace(t *testing.T
 	if _, err := os.Stat(filepath.Join(target, "frontend", "package.json")); err != nil {
 		t.Fatalf("expected standalone frontend package: %v", err)
 	}
-	assertCommandFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.8.0"`)
-	assertCommandFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/vite-plugin": "^0.8.0"`)
+	assertCommandFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.9.0"`)
+	assertCommandFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/vite-plugin": "^0.9.0"`)
 	assertCommandFileContains(t, target, filepath.Join("frontend", "vite.config.ts"), "createSparqTrustedRoot()")
 	assertCommandFileContains(t, target, filepath.Join("frontend", "vite.config.ts"), "from '@sparqjs/vite-plugin'")
 }
