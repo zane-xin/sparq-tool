@@ -11,7 +11,7 @@ import (
 
 func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "sparq-plugins-notification-email")
-	got, err := initPlugin(pluginOptions{name: "notification-email", dir: target, runtimes: []string{"local", "http"}})
+	got, err := initPlugin(pluginOptions{name: "notification-email", dir: target, runtimes: []string{"local", "remote"}})
 	if err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
@@ -54,17 +54,17 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
 	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.15.1")
 	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
-	assertFileContains(t, target, "bootstrap.go", "return bootstrap.Register(ctx, runtime)")
+	assertFileContains(t, target, "bootstrap.go", "return bootstrap.Register(ctx, runtime, Manifest())")
 	assertFileContains(t, target, filepath.Join("bootstrap", "register.go"), "return Instance{}, nil")
-	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "func (Instance) Start(context.Context) error")
-	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "func (Instance) Stop(context.Context) error")
+	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "plugin.BaseInstance")
+	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "type Instance struct")
 	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "func Compose(base plugin.Manifest) (plugin.Manifest, error)")
 	assertFileExcludes(t, target, filepath.Join("manifest", "manifest.go"), "EntryManifest", "ProvideSpec", ".hello")
 	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "sparq.xin/sparq-plugins-notification-email/manifest"`)
 	assertFileContains(t, target, "manifest_gen.go", "pluginmanifest.Compose(value)")
 	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "remoteplugin.NewRunner")
-	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "ComponentID: pluginmanifest.BackendComponentID")
-	assertFileContains(t, target, DevExampleFileName, "component: backend")
+	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "OpenResources: platformplugin.OpenResources")
+	assertFileExcludes(t, target, DevExampleFileName, "component: backend")
 }
 
 func TestInitPluginRequiresCode(t *testing.T) {
@@ -93,8 +93,7 @@ func TestInitPluginExplicitCodeOverridesDirectoryName(t *testing.T) {
 	}
 	assertFileContains(t, target, "plugin.yaml", "code: catalog")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-catalog")
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileContains(t, target, "manifest/manifest.go", "plugin.RuntimeBoth")
 	assertFileExists(t, target, filepath.Join("cmd", "catalog", "main.go"))
 }
 
@@ -140,14 +139,14 @@ func TestInitPluginOnlyGeneratesDeclaredRuntimeEntries(t *testing.T) {
 	assertPathNotExists(t, localTarget, filepath.Join("cmd", "local-only", "main.go"))
 	assertPathNotExists(t, localTarget, DevExampleFileName)
 	assertFileContains(t, localTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
-	assertFileExcludes(t, localTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileExcludes(t, localTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeRemote")
 
 	httpTarget := filepath.Join(root, "http-only")
-	if _, err := initPlugin(pluginOptions{name: "http-only", dir: httpTarget, runtimes: []string{"http"}}); err != nil {
+	if _, err := initPlugin(pluginOptions{name: "http-only", dir: httpTarget, runtimes: []string{"remote"}}); err != nil {
 		t.Fatalf("init http plugin failed: %v", err)
 	}
 	assertFileExists(t, httpTarget, filepath.Join("cmd", "http-only", "main.go"))
-	assertFileContains(t, httpTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeHTTP")
+	assertFileContains(t, httpTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeRemote")
 	assertFileExcludes(t, httpTarget, filepath.Join("manifest", "manifest.go"), "plugin.RuntimeLocal")
 }
 
@@ -162,9 +161,9 @@ func TestInitPluginWithFrontendStandalone(t *testing.T) {
 	assertFileExists(t, target, filepath.Join("frontend", "index.html"))
 	assertFileContains(t, target, filepath.Join("frontend", "vite.config.ts"), "base: command === 'serve' ? '/plugins/cms/' : './'")
 	assertFileContains(t, target, "sparq.build.yaml", "package_manager: pnpm")
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "plugin.ComponentKindFrontend")
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "FrontendHostAPIV1")
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "base.Frontend = &plugin.FrontendManifest")
+	assertFileExcludes(t, target, "manifest/manifest.go", "Component")
+	assertFileContains(t, target, "frontend/manifest.json", "host_api")
+	assertFileContains(t, target, "manifest_gen.go", "runtime_profile")
 	assertPathNotExists(t, target, filepath.Join("frontend", "admin", "index.html"))
 	assertPathNotExists(t, target, filepath.Join("frontend", "summary", "index.html"))
 }
@@ -194,9 +193,9 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 	}
 	assertFileExists(t, target, filepath.Join("frontend", "package.json"))
 	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.9.0"`)
-	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "sparqToolGeneratedFrontend")
-	assertFileContains(t, target, filepath.Join("manifest", "frontend.go"), "ComponentKindFrontend")
-	assertFileContains(t, target, "manifest_gen.go", "FrontendHostAPIV1")
+	assertFileExcludes(t, target, "manifest/manifest.go", "Frontend")
+	assertFileContains(t, target, "frontend/manifest.json", "host_api")
+	assertFileContains(t, target, "manifest_gen.go", "runtime_profile")
 }
 
 func TestAddFrontendRefusesNonEmptyFrontend(t *testing.T) {
@@ -229,7 +228,7 @@ func TestAddFrontendRefusesExistingFrontendDeclarationWithoutChanges(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	content = append(content, []byte("\n// ComponentKindFrontend already handled manually\n")...)
+	content = append(content, []byte("\nfunc withFrontend(base *plugin.Manifest){base.Frontend = nil}\n")...)
 	if err := os.WriteFile(manifestPath, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +244,7 @@ func TestInitPluginHTTPCreatesStaticDevelopmentExample(t *testing.T) {
 		t.Fatalf("MkdirAll sparq-app failed: %v", err)
 	}
 	target := filepath.Join(root, "cms")
-	if _, err := initPlugin(pluginOptions{name: "cms", dir: target, runtimes: []string{"http"}}); err != nil {
+	if _, err := initPlugin(pluginOptions{name: "cms", dir: target, runtimes: []string{"remote"}}); err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
 	assertFileExists(t, target, DevExampleFileName)
@@ -260,10 +259,10 @@ func TestInitPluginCopiesSameDevelopmentExampleForEveryHTTPPlugin(t *testing.T) 
 	root := t.TempDir()
 	first := filepath.Join(root, "catalog")
 	second := filepath.Join(root, "reports")
-	if _, err := initPlugin(pluginOptions{name: "catalog", dir: first, runtimes: []string{"http"}}); err != nil {
+	if _, err := initPlugin(pluginOptions{name: "catalog", dir: first, runtimes: []string{"remote"}}); err != nil {
 		t.Fatalf("init catalog plugin failed: %v", err)
 	}
-	if _, err := initPlugin(pluginOptions{name: "reports", dir: second, runtimes: []string{"http"}}); err != nil {
+	if _, err := initPlugin(pluginOptions{name: "reports", dir: second, runtimes: []string{"remote"}}); err != nil {
 		t.Fatalf("init reports plugin failed: %v", err)
 	}
 	firstContent, err := os.ReadFile(filepath.Join(first, DevExampleFileName))
@@ -294,11 +293,11 @@ func TestParseRuntimes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRuntimes failed: %v", err)
 	}
-	if strings.Join(runtimes, ",") != "local,http" {
+	if strings.Join(runtimes, ",") != "local,remote" {
 		t.Fatalf("unexpected runtimes: %#v", runtimes)
 	}
 	defaults, err := ParseRuntimes("")
-	if err != nil || strings.Join(defaults, ",") != "local,http" {
+	if err != nil || strings.Join(defaults, ",") != "local,remote" {
 		t.Fatalf("default runtimes = %#v, err = %v", defaults, err)
 	}
 	if _, err := ParseRuntimes("lua"); err == nil {
@@ -317,8 +316,8 @@ func TestParseComponents(t *testing.T) {
 	if strings.Join(components, ",") != "go,frontend" {
 		t.Fatalf("unexpected components: %#v", components)
 	}
-	if _, err := ParseComponents("frontend"); err == nil {
-		t.Fatal("expected frontend-only error")
+	if _, err := ParseComponents("frontend"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := ParseComponents("go,lua"); err == nil {
 		t.Fatal("expected unsupported component error")
@@ -390,9 +389,25 @@ func TestAddFrontendUsesExistingManifestAndRejectsAmbiguity(t *testing.T) {
 	if err := os.Remove(filepath.Join(target, "manifest")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err != nil {
+	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err == nil || !strings.Contains(err.Error(), "移至") {
+		t.Fatalf("旧目录必须迁移: %v", err)
+	}
+}
+
+func TestFrontendOnlyDevelopmentDoesNotRequireRunner(t *testing.T) {
+	root, err := Plugin(PluginOptions{Dir: filepath.Join(t.TempDir(), "editor"), Name: "editor", Components: []string{"frontend"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	assertFileContains(t, target, filepath.Join("app", "manifest", "frontend.go"), "ComponentKindFrontend")
-	assertFileContains(t, target, "manifest_gen.go", "/app/manifest")
+	for _, path := range []string{"go.mod", "bootstrap.go", "manifest_gen.go", "bootstrap", "cmd", "manifest"} {
+		assertPathNotExists(t, root, path)
+	}
+	cfg, err := dev.LoadConfig(filepath.Join(root, DevExampleFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := dev.NewPlan(cfg, dev.Options{})
+	if err := plan.Validate(); err != nil || plan.PluginID != "editor" || plan.PluginCommand != "" || !plan.FrontendEnabled {
+		t.Fatalf("纯前端联调计划 %+v %v", plan, err)
+	}
 }

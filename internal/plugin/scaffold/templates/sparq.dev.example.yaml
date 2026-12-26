@@ -19,8 +19,6 @@ app:
 plugin:
   # 插件 code；必须与 plugin.yaml 的 metadata.code 一致。
   id: your-plugin-code
-  # 当前命令启动的组件；默认脚手架的 Remote Runner 使用 backend。
-  component: backend
   # 插件 Manifest 路径。
   manifest: plugin.yaml
   # Remote 插件对宿主公开的访问地址。
@@ -48,7 +46,7 @@ plugin:
     # 无论扩展名如何都需要监听的文件名。
     files: [go.mod, go.sum]
     # 不监听的目录或文件。
-    exclude: [.git, frontend, storage]
+    exclude: [.git, frontend, storage, release, .cache]
     # 连续文件事件合并等待时间。
     debounce: 300ms
     # 每次重载前执行的 Manifest 更新与编译检查命令。

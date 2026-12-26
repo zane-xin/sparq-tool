@@ -13,12 +13,14 @@ import (
 
 	protocolplugin "github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-protocol/protocol"
+	"github.com/zane-xin/sparq-tool/internal/plugin/buildpipeline"
 )
 
 func TestPackageCommandCreatesPluginPackage(t *testing.T) {
 	root := t.TempDir()
 	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
-	writePackageTestFile(t, filepath.Join(root, "release", "bin", "demo"), "bin")
+	writePackageTestFile(t, filepath.Join(root, "release", "manifest.json"), `{"id":"demo","code":"demo","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"},"runtime":"local"}`)
+	recordPackageBuild(t, root, nil)
 	var output bytes.Buffer
 	command := newPackageCommand()
 	command.SetOut(&output)
@@ -40,7 +42,7 @@ func TestPackageCommandUsesValidatedBuiltManifest(t *testing.T) {
 	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "0.1.0",
-		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: []protocolplugin.RuntimeKind{protocolplugin.RuntimeLocal},
+		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
 	}
 	payload, err := json.Marshal(built)
 	if err != nil {
@@ -48,6 +50,8 @@ func TestPackageCommandUsesValidatedBuiltManifest(t *testing.T) {
 	}
 	manifestPath := filepath.Join(root, "built-manifest.json")
 	writePackageTestFile(t, manifestPath, string(payload))
+	writePackageTestFile(t, filepath.Join(root, "release/manifest.json"), string(payload))
+	recordPackageBuild(t, root, nil)
 	command := newPackageCommand()
 	command.SetArgs([]string{"--manifest-json", manifestPath, root})
 	if err := command.Execute(); err != nil {
@@ -75,7 +79,7 @@ func TestPackageCommandAutomaticallyUsesReleaseManifest(t *testing.T) {
 	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "0.1.0",
-		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: []protocolplugin.RuntimeKind{protocolplugin.RuntimeLocal},
+		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
 		Description: "generated",
 	}
 	payload, err := json.Marshal(built)
@@ -83,6 +87,7 @@ func TestPackageCommandAutomaticallyUsesReleaseManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	writePackageTestFile(t, filepath.Join(root, "release", "manifest.json"), string(payload))
+	recordPackageBuild(t, root, nil)
 	command := newPackageCommand()
 	command.SetArgs([]string{root})
 	if err := command.Execute(); err != nil {
@@ -105,7 +110,6 @@ metadata:
   version: 0.1.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec: {}
 `)
 	writePackageTestFile(t, filepath.Join(root, "go.mod"), "module example.com/demo\n\ngo 1.25\n")
 	writePackageTestFile(t, filepath.Join(root, "manifest", "manifest.go"), `package manifest
@@ -117,7 +121,7 @@ func Compose(base plugin.Manifest) (plugin.Manifest, error) { return base, nil }
 	command := newPackageCommand()
 	command.SetArgs([]string{root})
 	err := command.Execute()
-	if err == nil || !strings.Contains(err.Error(), "使用 manifest.Compose") || !strings.Contains(err.Error(), "plugin build") {
+	if err == nil || !strings.Contains(err.Error(), "manifest.json") || !strings.Contains(err.Error(), "plugin build") {
 		t.Fatalf("compose package error = %v", err)
 	}
 }
@@ -174,7 +178,11 @@ metadata:
   version: 0.1.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
 `
+
+func recordPackageBuild(t *testing.T, root string, binaries []buildpipeline.PlatformBinary) {
+	t.Helper()
+	if err := buildpipeline.RecordBuild(root, buildpipeline.Result{ManifestPath: filepath.Join(root, "release/manifest.json")}, binaries); err != nil {
+		t.Fatal(err)
+	}
+}

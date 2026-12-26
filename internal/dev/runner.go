@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -69,6 +70,9 @@ func Run(ctx context.Context, plan Plan, streams Streams) error {
 
 // RunLifecycleTest 使用完整开发编排验证首次装配，并可追加一个显式阶段诊断。
 func RunLifecycleTest(ctx context.Context, plan Plan, options LifecycleTestOptions, streams Streams) (LifecycleTestReport, error) {
+	if plan.frontendOnly() {
+		return LifecycleTestReport{}, fmt.Errorf("纯前端插件无后端生命周期回调")
+	}
 	if len(plan.AppDevSecret) < 32 {
 		return LifecycleTestReport{}, fmt.Errorf("dev lifecycle test 要求 app.dev_secret 至少 32 字节")
 	}
@@ -96,7 +100,7 @@ func RunLifecycleTest(ctx context.Context, plan Plan, options LifecycleTestOptio
 		operationID := fmt.Sprintf("dev-lifecycle-%d", time.Now().UnixNano())
 		result, err := ExecuteLifecycleTest(ctx, plan.AppEndpoint, LifecycleTestRequest{
 			SessionID: binding.session.SessionID, OperationID: operationID, IdempotencyKey: operationID,
-			Plugin: plan.PluginID, Component: binding.session.Component, Phase: string(options.Phase),
+			Plugin: plan.PluginID, Phase: string(options.Phase),
 			SourceDigest: binding.sourceDigest, ManifestDigest: binding.manifestDigest,
 		})
 		if err != nil {
@@ -179,80 +183,86 @@ func run(ctx context.Context, plan Plan, streams Streams, backendReady backendRe
 	if err := waitHealthWithExits(runContext, plan.AppEndpoint, plan.AppHealthPath, plan.AppTimeout.Duration(), exits, nil); err != nil {
 		return fmt.Errorf("等待宿主就绪失败: %w", err)
 	}
-	initialBuildComplete := false
-	if plan.AppDevSecret != "" && plan.ReloadEnabled {
-		if err := buildPluginOnce(runContext, plan, streams); err != nil {
-			return err
+	if !plan.frontendOnly() {
+		// 未启用生命周期会话的 Go 项目也要在启动前同步本地发现索引。
+		if plan.AppDevSecret == "" && isRegularFile(filepath.Join(filepath.Dir(plan.ManifestPath), "go.mod")) {
+			if _, err := buildpipeline.ResolveManifest(runContext, plan.ManifestPath); err != nil {
+				return fmt.Errorf("更新插件联调清单失败: %w", err)
+			}
 		}
-		initialBuildComplete = true
-	}
-	if plan.AppDevSecret != "" {
-		manifest, err := buildpipeline.ResolveManifest(runContext, plan.ManifestPath)
-		if err != nil {
-			return fmt.Errorf("解析插件完整生命周期 Manifest 失败: %w", err)
+		initialBuildComplete := false
+		if plan.AppDevSecret != "" && plan.ReloadEnabled {
+			if err := buildPluginOnce(runContext, plan, streams); err != nil {
+				return err
+			}
+			initialBuildComplete = true
 		}
-		manifestDigest, err := plugin.ManifestDigest(manifest)
-		if err != nil {
-			return fmt.Errorf("计算插件 Manifest 摘要失败: %w", err)
+		if plan.AppDevSecret != "" {
+			complete, err := buildpipeline.ResolveManifest(runContext, plan.ManifestPath)
+			if err != nil {
+				return fmt.Errorf("解析插件完整生命周期 Manifest 失败: %w", err)
+			}
+			manifestDigest, err := plugin.ManifestDigest(complete)
+			if err != nil {
+				return fmt.Errorf("计算插件 Manifest 摘要失败: %w", err)
+			}
+			sourceDigest, err := SourceDigest(plan)
+			if err != nil {
+				return fmt.Errorf("计算插件源码摘要失败: %w", err)
+			}
+			operations := make([]string, 0, len(complete.Lifecycle.Operations))
+			for _, operation := range complete.Lifecycle.Operations {
+				operations = append(operations, string(operation))
+			}
+			if !complete.Runtime.Supports(plugin.RuntimeHTTP) {
+				return fmt.Errorf("插件 %s 未声明 Remote 运行方式", plan.PluginID)
+			}
+			session, err := RequestLifecycleSession(runContext, plan.AppEndpoint, plan.AppDevSecret, LifecycleSessionRequest{
+				Actor: "sparq-tool", Plugin: plan.PluginID,
+				SourceDigest: sourceDigest, ManifestDigest: manifestDigest, Operations: operations,
+			})
+			if err != nil {
+				return fmt.Errorf("申请开发生命周期 session 失败: %w", err)
+			}
+			binding = lifecycleBinding{session: session, manifest: complete, manifestDigest: manifestDigest, sourceDigest: sourceDigest}
+			plan.LifecycleSessionID = session.SessionID
+			plan.LifecycleSourceDigest = sourceDigest
+			heartbeatInterval, err := lifecycleSessionHeartbeatInterval(session, time.Now())
+			if err != nil {
+				return err
+			}
+			lifecycleErrorChannels = append(lifecycleErrorChannels, keepLifecycleSessionAlive(runContext, plan.AppEndpoint, session, heartbeatInterval))
+			fmt.Fprintf(streams.Stdout, "插件开发生命周期 session 已建立: %s\n", session.SessionID)
 		}
-		sourceDigest, err := SourceDigest(plan)
-		if err != nil {
-			return fmt.Errorf("计算插件源码摘要失败: %w", err)
-		}
-		operations := make([]string, 0, len(manifest.Lifecycle.Operations))
-		for _, operation := range manifest.Lifecycle.Operations {
-			operations = append(operations, string(operation))
-		}
-		component, err := resolvePluginComponent(manifest, plan.PluginComponent)
-		if err != nil {
-			return fmt.Errorf("解析插件开发组件失败: %w", err)
-		}
-		plan.PluginComponent = string(component)
-		session, err := RequestLifecycleSession(runContext, plan.AppEndpoint, plan.AppDevSecret, LifecycleSessionRequest{
-			Actor: "sparq-tool", Plugin: plan.PluginID, Component: plan.PluginComponent,
-			SourceDigest: sourceDigest, ManifestDigest: manifestDigest, Operations: operations,
-		})
-		if err != nil {
-			return fmt.Errorf("申请开发生命周期 session 失败: %w", err)
-		}
-		binding = lifecycleBinding{session: session, manifest: manifest, manifestDigest: manifestDigest, sourceDigest: sourceDigest}
-		plan.LifecycleSessionID = session.SessionID
-		plan.LifecycleSourceDigest = sourceDigest
-		heartbeatInterval, err := lifecycleSessionHeartbeatInterval(session, time.Now())
-		if err != nil {
-			return err
-		}
-		lifecycleErrorChannels = append(lifecycleErrorChannels, keepLifecycleSessionAlive(runContext, plan.AppEndpoint, session, heartbeatInterval))
-		fmt.Fprintf(streams.Stdout, "插件开发生命周期 session 已建立: %s\n", session.SessionID)
-	}
 
-	pluginSigner, err := remoteauth.NewSigner(plugin.Identity{PluginID: protocol.PluginID(plan.PluginID)}, plan.PluginSecret)
-	if err != nil {
-		return fmt.Errorf("创建插件健康检查签名器失败: %w", err)
-	}
-	if plan.ReloadEnabled {
-		supervisor, err = startPluginSupervisor(runContext, plan, pluginSigner, streams, initialBuildComplete)
+		pluginSigner, err := remoteauth.NewSigner(plugin.Identity{PluginID: protocol.PluginID(plan.PluginID)}, plan.PluginSecret)
 		if err != nil {
-			return err
+			return fmt.Errorf("创建插件健康检查签名器失败: %w", err)
 		}
-	} else {
-		pluginProcess, err = watch.StartProcess(watch.Command{
-			Name: plan.PluginCommand, Command: plan.PluginCommand, CWD: plan.PluginCWD, Env: pluginEnvironment(plan),
-			Stdin: streams.Stdin, Stdout: streams.Stdout, Stderr: streams.Stderr,
-		})
-		if err != nil {
-			return err
+		if plan.ReloadEnabled {
+			supervisor, err = startPluginSupervisor(runContext, plan, pluginSigner, streams, initialBuildComplete)
+			if err != nil {
+				return err
+			}
+		} else {
+			pluginProcess, err = watch.StartProcess(watch.Command{
+				Name: plan.PluginCommand, Command: plan.PluginCommand, CWD: plan.PluginCWD, Env: pluginEnvironment(plan),
+				Stdin: streams.Stdin, Stdout: streams.Stdout, Stderr: streams.Stderr,
+			})
+			if err != nil {
+				return err
+			}
+			monitorProcess(exits, pluginProcess)
+			if err := waitHealthWithExits(runContext, plan.PluginEndpoint, plan.PluginHealthPath, plan.PluginTimeout.Duration(), exits, pluginSigner); err != nil {
+				return fmt.Errorf("等待插件健康检查失败: %w", err)
+			}
 		}
-		monitorProcess(exits, pluginProcess)
-		if err := waitHealthWithExits(runContext, plan.PluginEndpoint, plan.PluginHealthPath, plan.PluginTimeout.Duration(), exits, pluginSigner); err != nil {
-			return fmt.Errorf("等待插件健康检查失败: %w", err)
+		if backendReady != nil {
+			if binding.session.SessionID == "" {
+				return fmt.Errorf("开发生命周期 session 未建立")
+			}
+			return backendReady(runContext, binding)
 		}
-	}
-	if backendReady != nil {
-		if binding.session.SessionID == "" {
-			return fmt.Errorf("开发生命周期 session 未建立")
-		}
-		return backendReady(runContext, binding)
 	}
 	if plan.FrontendEnabled {
 		devToken, err := requestDevToken(runContext, plan.AppEndpoint, plan.AppDevSecret, plan.PluginID)
@@ -294,56 +304,6 @@ func run(ctx context.Context, plan Plan, streams Streams, backendReady backendRe
 	}
 
 	return waitProcesses(runContext, exits, mergeLifecycleErrors(runContext, lifecycleErrorChannels...), cancel)
-}
-
-func resolvePluginComponent(manifest plugin.Manifest, configured string) (protocol.ComponentID, error) {
-	if configured = strings.TrimSpace(configured); configured != "" {
-		componentID := protocol.ComponentID(configured)
-		component, exists := manifest.Component(componentID)
-		if !exists {
-			return "", fmt.Errorf("plugin.component %q 未在完整 Manifest 中声明", configured)
-		}
-		if !isRemoteDevelopmentComponent(component) {
-			return "", fmt.Errorf("plugin.component %q 不是支持 http runtime 的 backend 或 worker 组件", configured)
-		}
-		return componentID, nil
-	}
-	if len(manifest.Components) == 0 {
-		component, _ := manifest.Component(plugin.DefaultComponentID)
-		if !isRemoteDevelopmentComponent(component) {
-			return "", fmt.Errorf("旧版 default 组件未声明 http runtime")
-		}
-		return plugin.DefaultComponentID, nil
-	}
-	candidates := make([]protocol.ComponentID, 0, len(manifest.Components))
-	for _, component := range manifest.Components {
-		if isRemoteDevelopmentComponent(component) {
-			candidates = append(candidates, component.ID)
-		}
-	}
-	if len(candidates) == 1 {
-		return candidates[0], nil
-	}
-	if len(candidates) == 0 {
-		return "", fmt.Errorf("完整 Manifest 没有支持 http runtime 的 backend 或 worker 组件")
-	}
-	values := make([]string, 0, len(candidates))
-	for _, candidate := range candidates {
-		values = append(values, string(candidate))
-	}
-	return "", fmt.Errorf("完整 Manifest 有多个可开发组件 %s，请设置 plugin.component", strings.Join(values, ", "))
-}
-
-func isRemoteDevelopmentComponent(component plugin.ComponentManifest) bool {
-	if component.Kind != plugin.ComponentKindBackend && component.Kind != plugin.ComponentKindWorker {
-		return false
-	}
-	for _, runtime := range component.Runtime {
-		if runtime == plugin.RuntimeHTTP {
-			return true
-		}
-	}
-	return false
 }
 
 func isLifecycleTestPhase(phase plugin.LifecyclePhase) bool {

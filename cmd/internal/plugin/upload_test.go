@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -138,11 +139,12 @@ func TestPublishCommandBuildsPackagesAndSubmitsPlugin(t *testing.T) {
 
 func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) {
 	root := createUploadPlugin(t)
+
 	frontendPath := filepath.Join(root, "web-output")
 	if err := os.MkdirAll(frontendPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(frontendPath, "index.js"), []byte("export default {}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(frontendPath, "frontend.mjs"), []byte("export default {}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	binaries := make([]buildpipeline.PlatformBinary, 0, 6)
@@ -160,6 +162,7 @@ func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) 
 		}
 		binaries = append(binaries, buildpipeline.PlatformBinary{Platform: platform, Path: binaryPath})
 	}
+	writeUploadFrontendManifest(t, root, binaries)
 	results, err := createPublishPackages(root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, binaries)
 	if err != nil {
 		t.Fatal(err)
@@ -176,20 +179,34 @@ func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) 
 }
 
 func TestCreatePublishPackagesKeepsFrontendBundleForFrontendOnlyPlugin(t *testing.T) {
-	root := createUploadPlugin(t)
+	root := t.TempDir()
+	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+
 	frontendPath := filepath.Join(root, "web-output")
 	if err := os.MkdirAll(frontendPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(frontendPath, "index.js"), []byte("export default {}"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(frontendPath, "frontend.mjs"), []byte("export default {}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeUploadFrontendManifest(t, root, nil)
 	results, err := createPublishPackages(root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, nil)
 	if err != nil || len(results) != 1 || results[0].Kind != "frontend_bundle" {
 		t.Fatalf("results = %+v, error = %v", results, err)
 	}
 }
 
+func writeUploadFrontendManifest(t *testing.T, root string, binaries []buildpipeline.PlatformBinary) {
+	t.Helper()
+	code, name, version, backend := "demo", "Demo", "0.1.0", ""
+	if len(binaries) > 0 {
+		code, name, version, backend = "cms", "CMS", "1.2.3", `"runtime":"both",`
+	}
+	digest := sha256.Sum256([]byte("export default {}"))
+	writePackageTestFile(t, filepath.Join(root, "frontend/manifest.json"), `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`)
+	writePackageTestFile(t, filepath.Join(root, "release/manifest.json"), fmt.Sprintf(`{"id":%q,"code":%q,"name":%q,"version":%q,"protocol":{"range":">=0.1.0 <0.2.0"},%s"frontend":{"host_api":"v1","runtime_profile":"admin-v1","artifact":{"entry":"frontend.mjs","version":"0.1.0-123456789abc","files":{"frontend.mjs":"sha256-%s"}}}}`, code, code, name, version, backend, base64.StdEncoding.EncodeToString(digest[:])))
+	recordPackageBuild(t, root, binaries)
+}
 func TestResolvePluginPublishStateDoesNotRepeatVersionBump(t *testing.T) {
 	root := createUploadPlugin(t)
 	command := &cobra.Command{}
@@ -566,17 +583,20 @@ metadata:
   version: 1.2.3
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
 `,
 		"go.mod": "module example.com/cms\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/Masterminds/semver/v3 v3.4.0 // indirect\n\tgithub.com/zane-xin/sparq-protocol v0.0.0\n)\n\nreplace github.com/zane-xin/sparq-protocol v0.0.0 => " + filepath.ToSlash(protocolDir) + "\n",
 		"go.sum": "github.com/Masterminds/semver/v3 v3.4.0 h1:Zog+i5UMtVoCU8oKka5P7i9q9HgrJeGzI9SA1Xbatp0=\n" +
 			"github.com/Masterminds/semver/v3 v3.4.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=\n",
-		"bootstrap.go":     "package cms\n",
+		"bootstrap.go": "package cms\n",
+		"manifest/manifest.go": `package manifest
+ import "github.com/zane-xin/sparq-protocol/plugin"
+ func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`,
 		"sparq.build.yaml": "version: 1\ngo:\n  enabled: false\n",
 	}
 	for relative, body := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, relative)), 0755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(root, relative), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -589,4 +609,23 @@ spec:
 		t.Fatal(err)
 	}
 	return root
+}
+
+func TestFrontendPublishVersionWithoutGoFiles(t *testing.T) {
+	root := t.TempDir()
+	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "frontend/manifest.json"), `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`)
+	writePackageTestFile(t, filepath.Join(root, "frontend/package.json"), `{"version":"0.1.0"}`)
+	writePackageTestFile(t, filepath.Join(root, "frontend/src/frontend.ts"), "export default {}")
+	if err := applyPublishVersion(&cobra.Command{}, root, "0.1.0", "0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+	assertPluginVersion(t, root, "0.2.0")
+	packed, err := sourcepack.Create(sourcepack.Options{SourceDir: root, OutputDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packed.FileCount != 4 || packed.Version != "0.2.0" {
+		t.Fatalf("纯前端审核包 %+v", packed)
+	}
 }

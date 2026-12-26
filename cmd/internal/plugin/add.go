@@ -11,7 +11,7 @@ import (
 func newAddCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "add",
-		Short: "向已有插件增加组件",
+		Short: "为已有插件添加前端",
 	}
 	command.AddCommand(newAddFrontendCommand())
 	return command

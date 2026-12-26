@@ -45,7 +45,14 @@ func DefaultPublishPlatforms() []Platform {
 
 // BuildPlatforms 为已有 Remote Runner 生成独立的跨平台二进制；Go 测试和 Manifest 导出由 Build 先行完成。
 func BuildPlatforms(ctx context.Context, options PlatformOptions) ([]PlatformBinary, error) {
-	return buildPlatforms(ctx, options, runPlatformCommand)
+	binaries, err := buildPlatforms(ctx, options, runPlatformCommand)
+	if err != nil {
+		return nil, err
+	}
+	if err := RecordBuild(options.Dir, Result{}, binaries); err != nil {
+		return nil, err
+	}
+	return binaries, nil
 }
 
 func buildPlatforms(ctx context.Context, options PlatformOptions, run platformCommandRunner) ([]PlatformBinary, error) {
@@ -149,12 +156,12 @@ func platformBinaryName(code, targetOS string) string {
 func withPlatformEnvironment(current []string, platform Platform) []string {
 	result := make([]string, 0, len(current)+4)
 	for _, value := range current {
-		if strings.HasPrefix(value, "GOOS=") || strings.HasPrefix(value, "GOARCH=") || strings.HasPrefix(value, "CGO_ENABLED=") || strings.HasPrefix(value, "GOWORK=") {
+		if strings.HasPrefix(value, "GOOS=") || strings.HasPrefix(value, "GOARCH=") || strings.HasPrefix(value, "CGO_ENABLED=") {
 			continue
 		}
 		result = append(result, value)
 	}
-	return append(result, "GOOS="+platform.OS, "GOARCH="+platform.Arch, "CGO_ENABLED=0", "GOWORK=off")
+	return append(result, "GOOS="+platform.OS, "GOARCH="+platform.Arch, "CGO_ENABLED=0")
 }
 
 func runPlatformCommand(ctx context.Context, dir string, environment []string, name string, args ...string) ([]byte, error) {

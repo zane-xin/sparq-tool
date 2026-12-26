@@ -18,6 +18,9 @@ func TestCreateBuildsSourceArchiveAndExcludesLocalFiles(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	writePluginFile(t, root, "internal/service.go", "package internal\n")
 	writePluginFile(t, root, "frontend/src/main.ts", "export {}\n")
 	writePluginFile(t, root, "frontend/dist/entry.js", "built\n")
@@ -32,7 +35,7 @@ func TestCreateBuildsSourceArchiveAndExcludesLocalFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := Create(Options{SourceDir: root, OutputDir: t.TempDir()})
+	result, err := Create(Options{SourceDir: root, OutputDir: t.TempDir(), Calls: []byte(`{"calls":[]}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +43,7 @@ func TestCreateBuildsSourceArchiveAndExcludesLocalFiles(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	entries := archiveEntries(t, result.ArchivePath)
-	want := []string{"cms/bootstrap.go", "cms/frontend/src/main.ts", "cms/go.mod", "cms/internal/service.go", "cms/manifest_gen.go", "cms/plugin.yaml"}
+	want := []string{"cms/bootstrap.go", "cms/frontend/src/main.ts", "cms/go.mod", "cms/internal/service.go", "cms/manifest/manifest.go", "cms/manifest_gen.go", "cms/plugin.yaml", "cms/release/calls.json"}
 	if strings.Join(entries, ",") != strings.Join(want, ",") {
 		t.Fatalf("archive entries = %v, want %v", entries, want)
 	}
@@ -51,6 +54,9 @@ func TestCreateRejectsStaleGeneratedManifest(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	writePluginFile(t, root, "manifest_gen.go", "package cms\n")
 	_, err := Create(Options{SourceDir: root, OutputDir: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "已过期") {
@@ -63,6 +69,9 @@ func TestFingerprintTracksSourcesButIgnoresGeneratedOutputs(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	writePluginFile(t, root, "frontend/src/main.ts", "export const version = 1\n")
 	writePluginFile(t, root, "manifest_gen.go", "generated one\n")
 	writePluginFile(t, root, "frontend/artifact.json", `{"generated":1}`)
@@ -92,6 +101,9 @@ func TestCreateRejectsSymlink(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +127,9 @@ func TestCreateAppliesSparqIgnoreWithoutExposingProtectedFiles(t *testing.T) {
 	writePluginFile(t, root, "go.sum", "dependency checksum\n")
 	writePluginFile(t, root, "sparq.build.yaml", "version: 1\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	writePluginFile(t, root, "docs/public.md", "public\n")
 	writePluginFile(t, root, "docs/private.md", "private\n")
 	writePluginFile(t, root, "cache/generated.txt", "generated\n")
@@ -134,7 +149,7 @@ func TestCreateAppliesSparqIgnoreWithoutExposingProtectedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := archiveEntries(t, result.ArchivePath)
-	want := []string{"cms/.sparqignore", "cms/bootstrap.go", "cms/docs/public.md", "cms/go.mod", "cms/go.sum", "cms/manifest_gen.go", "cms/plugin.yaml", "cms/sparq.build.yaml"}
+	want := []string{"cms/.sparqignore", "cms/bootstrap.go", "cms/docs/public.md", "cms/go.mod", "cms/go.sum", "cms/manifest/manifest.go", "cms/manifest_gen.go", "cms/plugin.yaml", "cms/sparq.build.yaml"}
 	if strings.Join(entries, ",") != strings.Join(want, ",") {
 		t.Fatalf("archive entries = %v, want %v", entries, want)
 	}
@@ -145,6 +160,9 @@ func TestCreateRejectsSymlinkedSparqIgnore(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +188,9 @@ func TestCreateRejectsInvalidSparqIgnoreRule(t *testing.T) {
 	writePluginFile(t, root, "plugin.yaml", testManifest)
 	writePluginFile(t, root, "go.mod", "module example.com/cms\n\ngo 1.25\n")
 	writePluginFile(t, root, "bootstrap.go", "package cms\n")
+	writePluginFile(t, root, "manifest/manifest.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 	writePluginFile(t, root, ".sparqignore", "../outside\n")
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
 	if err != nil {
@@ -250,8 +271,4 @@ metadata:
   version: 1.2.3
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported:
-      - local
 `

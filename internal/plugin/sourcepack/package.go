@@ -27,6 +27,8 @@ const (
 type Options struct {
 	SourceDir string
 	OutputDir string
+	// Calls 由 Tool 根据当前源码生成，独立放在审核归档中。运行时清单与分发包不包含这份记录。
+	Calls []byte
 }
 
 // Result 保存源码包路径以及上传协议需要的清单摘要。
@@ -140,7 +142,7 @@ func writeFingerprintValue(writer io.Writer, value []byte) error {
 }
 
 func generatedBuildInput(relative string) bool {
-	return relative == manifest.DefaultGeneratedFileName || relative == "frontend/artifact.json"
+	return relative == manifest.DefaultGeneratedFileName || (strings.HasPrefix(relative, "app/") || strings.HasPrefix(relative, "bootstrap/")) && strings.HasSuffix(relative, "/registry_gen.go") || relative == "frontend/entry-artifact.json" || relative == "frontend/artifact.json"
 }
 
 // Create 校验插件清单并创建安全、确定性的 tar.gz 源码包。
@@ -150,15 +152,28 @@ func Create(options Options) (Result, error) {
 		return Result{}, err
 	}
 	manifestPath := filepath.Join(root, manifest.DefaultFileName)
-	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
-	if err != nil {
-		return Result{}, fmt.Errorf("生成插件 Manifest 校验内容失败: %w", err)
-	}
-	if err := manifest.CheckGo(generated); err != nil {
-		return Result{}, err
-	}
-	if err := requireRegularFile(filepath.Join(root, "go.mod")); err != nil {
-		return Result{}, err
+	if _, statErr := os.Lstat(filepath.Join(root, "go.mod")); statErr == nil {
+		generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
+		if err != nil {
+			return Result{}, fmt.Errorf("生成插件 Manifest 校验内容失败: %w", err)
+		}
+		if err := manifest.CheckGo(generated); err != nil {
+			return Result{}, err
+		}
+		if err := requireRegularFile(filepath.Join(root, "go.mod")); err != nil {
+			return Result{}, err
+		}
+	} else if !os.IsNotExist(statErr) {
+		return Result{}, statErr
+	} else {
+		if !item.HasFrontend() {
+			return Result{}, fmt.Errorf("纯前端源码缺少 %s", manifest.FrontendFileName)
+		}
+		for _, path := range []string{manifest.FrontendFileName, "frontend/package.json", "frontend/src/frontend.ts"} {
+			if err := requireRegularFile(filepath.Join(root, path)); err != nil {
+				return Result{}, err
+			}
+		}
 	}
 	outputDir := strings.TrimSpace(options.OutputDir)
 	if outputDir == "" {
@@ -189,7 +204,7 @@ func Create(options Options) (Result, error) {
 	gzipWriter := gzip.NewWriter(limited)
 	gzipWriter.Header.ModTime = time.Unix(0, 0)
 	tarWriter := tar.NewWriter(gzipWriter)
-	fileCount, err := writeTree(tarWriter, root, item.Metadata.Code, ignore)
+	fileCount, err := writeTree(tarWriter, root, item.Metadata.Code, ignore, options.Calls)
 	if err != nil {
 		_ = tarWriter.Close()
 		_ = gzipWriter.Close()
@@ -246,9 +261,22 @@ func resolveSourceTree(sourceDir string) (string, manifest.Manifest, ignoreMatch
 	return root, item, ignore, nil
 }
 
-func writeTree(writer *tar.Writer, root, code string, ignore ignoreMatcher) (int, error) {
+func writeTree(writer *tar.Writer, root, code string, ignore ignoreMatcher, calls []byte) (int, error) {
 	entries := 0
 	var expanded int64
+	if len(calls) > 0 {
+		expanded = int64(len(calls))
+		if expanded > maxExpandedBytes {
+			return 0, fmt.Errorf("插件调用报告过大")
+		}
+		if err := writer.WriteHeader(&tar.Header{Name: code + "/release/calls.json", Mode: 0644, Typeflag: tar.TypeReg, Size: expanded, ModTime: time.Unix(0, 0)}); err != nil {
+			return 0, err
+		}
+		if _, err := writer.Write(calls); err != nil {
+			return 0, err
+		}
+		entries++
+	}
 	err := filepath.WalkDir(root, func(current string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr

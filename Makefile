@@ -10,6 +10,7 @@ test:
 
 build:
 	$(GO) build -o bin/sparq-tool ./cmd/sparq-tool
+	$(GO) build -o bin/st ./cmd/st
 
 vet:
 	$(GO) vet ./...

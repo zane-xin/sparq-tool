@@ -88,7 +88,6 @@ func TestPrintPlan(t *testing.T) {
 	var builder strings.Builder
 	printPlan(&builder, dev.Plan{
 		PluginID:           "cms",
-		PluginComponent:    "content",
 		PluginCommand:      "go run ./cmd/cms",
 		FrontendEnabled:    true,
 		FrontendCommand:    "pnpm dev:designer",
@@ -97,7 +96,6 @@ func TestPrintPlan(t *testing.T) {
 	})
 	output := builder.String()
 	for _, expected := range []string{
-		"插件组件: content",
 		"插件后端命令",
 		"插件前端根地址: http://127.0.0.1:5176/src/frontend.ts",
 		"插件前端根就绪检查: http://127.0.0.1:5176/healthz",

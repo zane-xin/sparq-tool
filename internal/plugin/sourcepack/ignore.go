@@ -110,6 +110,9 @@ func (matcher ignoreMatcher) excluded(relative string, directory bool) bool {
 	if protectedSourcePath(relative, directory) {
 		return true
 	}
+	if strings.HasPrefix(relative, "app/") && strings.HasSuffix(relative, "/registry_gen.go") {
+		return false
+	}
 	if _, required := matcher.required[relative]; required {
 		return false
 	}
@@ -176,6 +179,9 @@ func requiredSourcePaths(referencedFiles []string) map[string]struct{} {
 	required := map[string]struct{}{
 		manifest.DefaultFileName:          {},
 		manifest.DefaultGeneratedFileName: {},
+		"bootstrap/registry_gen.go":       {},
+		"frontend/src/frontend.ts":        {},
+		"frontend/package.json":           {},
 		"go.mod":                          {},
 		"go.sum":                          {},
 		"sparq.build.yaml":                {},
@@ -196,7 +202,7 @@ func protectedSourcePath(relative string, directory bool) bool {
 	}
 	if directory {
 		switch relative {
-		case "bin", "release", "signatures", "frontend/dist":
+		case ".cache", "bin", "release", "signatures", "frontend/dist":
 			return true
 		}
 		return false

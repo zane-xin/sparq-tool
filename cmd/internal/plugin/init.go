@@ -12,6 +12,7 @@ import (
 
 func newInitCommand() *cobra.Command {
 	var code string
+	var operations []string
 	var pathValue string
 	var title string
 	var module string
@@ -39,13 +40,24 @@ func newInitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			frontendOnly := len(components) == 1 && components[0] == "frontend"
+			if frontendOnly {
+				if command.Flags().Changed("runtime") {
+					return fmt.Errorf("纯前端插件不接受 --runtime")
+				}
+				runtimes = nil
+			}
 			target, err := scaffold.Plugin(scaffold.PluginOptions{
-				Name: code, Title: title, Dir: targetPath, Module: module, Runtimes: runtimes, Components: components,
+				Name: code, Title: title, Dir: targetPath, Module: module, Runtimes: runtimes, Components: components, Operations: operations,
 			})
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "插件初始化完成: %s\n验证命令（在插件目录执行）:\n  go test ./...\n", target)
+			verify := "go test ./..."
+			if frontendOnly {
+				verify = "pnpm --dir frontend install\n  st plugin build --target all"
+			}
+			_, err = fmt.Fprintf(command.OutOrStdout(), "插件初始化完成: %s\n验证命令（在插件目录执行）:\n  %s\n", target, verify)
 			if err != nil {
 				return err
 			}
@@ -63,9 +75,10 @@ func newInitCommand() *cobra.Command {
 	command.Flags().StringVar(&pathValue, "path", "", "插件目录，默认使用当前目录下的 ./<code>")
 	command.Flags().StringVar(&title, "name", "", "插件显示名称，默认使用 code")
 	command.Flags().StringVar(&module, "module", "", "Go module path，默认使用 sparq.xin/sparq-plugins-{code}")
-	command.Flags().StringVar(&componentsValue, "with", "go", "初始化组件：go 或 go,frontend")
+	command.Flags().StringVar(&componentsValue, "with", "go", "初始化内容：go、go,frontend 或 frontend")
 	command.Flags().BoolVar(&withFrontend, "with-frontend", false, "同时生成插件前端工程")
-	command.Flags().StringVar(&runtimeValue, "runtime", "both", "Go Runtime：local、http、local,http 或 both")
+	command.Flags().StringSliceVar(&operations, "operations", nil, "生成指定的可选阶段，可用 migrate、install、activate、deactivate、uninstall、rollback")
+	command.Flags().StringVar(&runtimeValue, "runtime", "both", "Go Runtime：local、remote 或 both")
 	if err := command.MarkFlagRequired("code"); err != nil {
 		panic(err)
 	}

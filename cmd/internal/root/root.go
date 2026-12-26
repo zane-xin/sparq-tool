@@ -42,6 +42,7 @@ func New() *cobra.Command {
 	command.AddCommand(manifestcmd.New())
 	command.AddCommand(packagecmd.New())
 	command.AddCommand(plugincmd.New())
+	command.AddCommand(plugincmd.MakeCommands()...)
 	command.AddCommand(restartcmd.New())
 	command.AddCommand(signaturecmd.New())
 	command.AddCommand(themecmd.New())

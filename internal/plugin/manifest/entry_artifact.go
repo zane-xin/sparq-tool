@@ -16,13 +16,10 @@ const frontendEntryArtifactFileName = "entry-artifact.json"
 // 因此不能要求旧的 entry-artifact.json。
 func RequiresFrontendEntryArtifact(value plugin.Manifest) bool {
 	for _, entry := range value.Entries {
-		if entry.LoadMode == plugin.EntryLoadModeRemote || entry.Sandbox == plugin.EntrySandboxTrusted || entry.Component == "" {
+		if entry.LoadMode == plugin.EntryLoadModeRemote || entry.Sandbox == plugin.EntrySandboxTrusted {
 			continue
 		}
-		component, exists := value.Component(entry.Component)
-		if exists && component.Kind == plugin.ComponentKindFrontend {
-			return true
-		}
+		return true
 	}
 	return false
 }
@@ -64,13 +61,10 @@ func applyFrontendEntryArtifact(value *plugin.Manifest, artifact *plugin.Fronten
 	}
 	candidates := make([]int, 0, 1)
 	for index, entry := range value.Entries {
-		if entry.LoadMode == plugin.EntryLoadModeRemote || entry.Sandbox == plugin.EntrySandboxTrusted || entry.Component == "" {
+		if entry.LoadMode == plugin.EntryLoadModeRemote || entry.Sandbox == plugin.EntrySandboxTrusted {
 			continue
 		}
-		component, exists := value.Component(entry.Component)
-		if exists && component.Kind == plugin.ComponentKindFrontend {
-			candidates = append(candidates, index)
-		}
+		candidates = append(candidates, index)
 	}
 	if len(candidates) == 0 {
 		return nil

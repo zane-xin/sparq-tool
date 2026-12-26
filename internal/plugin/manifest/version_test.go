@@ -47,9 +47,6 @@ metadata:
   version: 1.2.3 # 当前发布版本
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
 `
 	if err := os.WriteFile(path, []byte(body), 0o640); err != nil {
 		t.Fatal(err)

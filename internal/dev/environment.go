@@ -16,9 +16,7 @@ func pluginEnvironment(plan Plan) []string {
 		prefix + "_BASE_URL=" + plan.PluginEndpoint,
 		prefix + "_PLUGIN_SECRET=" + plan.PluginSecret,
 	}
-	if plan.PluginComponent != "" {
-		env = append(env, prefix+"_COMPONENT_ID="+plan.PluginComponent)
-	}
+
 	if plan.LifecycleSessionID != "" {
 		env = append(env, "SPARQ_DEV_LIFECYCLE_SESSION_ID="+plan.LifecycleSessionID)
 	}

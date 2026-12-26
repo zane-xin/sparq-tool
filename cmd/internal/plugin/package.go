@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
 	protocolplugin "github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-tool/internal/plugin/buildpipeline"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 	"github.com/zane-xin/sparq-tool/internal/release/packager"
 )
@@ -73,9 +75,16 @@ func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
 	if err != nil {
 		return pluginPackageResult{}, err
 	}
-	manifestJSON, err := packageManifestJSON(item, root, options.ManifestJSON)
+	manifestJSON, err := packageManifestJSON(item, root, options)
 	if err != nil {
 		return pluginPackageResult{}, err
+	}
+	if item.HasFrontend() && !regularFile(filepath.Join(root, "go.mod")) {
+		options.DeliveryKind = packager.DeliveryKindFrontendBundle
+		options.FrontendOnly = true
+		if options.FrontendPath == "" {
+			options.FrontendPath = filepath.Join(root, "frontend", "dist")
+		}
 	}
 	result, err := packager.PackagePlugin(packager.PluginPackageOptions{
 		SourceDir:       root,
@@ -104,46 +113,51 @@ func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
 	}, nil
 }
 
-func packageManifestJSON(item manifest.Manifest, root, source string) ([]byte, error) {
-	source = strings.TrimSpace(source)
+func packageManifestJSON(item manifest.Manifest, root string, options pluginPackageOptions) ([]byte, error) {
+	source := strings.TrimSpace(options.ManifestJSON)
 	if source == "" {
-		builtPath := filepath.Join(root, "release", "manifest.json")
-		if regularFile(builtPath) {
-			source = builtPath
-		} else {
-			usesCompose, err := manifest.UsesManifestModule(filepath.Join(root, manifest.DefaultFileName))
-			if err != nil {
-				return nil, err
-			}
-			if usesCompose {
-				return nil, fmt.Errorf("插件使用 manifest.Compose，但缺少 %s，请先运行 plugin build", builtPath)
-			}
-		}
+		source = filepath.Join(root, "release", "manifest.json")
 	}
-	if source == "" {
-		protocolManifest, err := item.ProtocolManifest()
-		if err != nil {
-			return nil, fmt.Errorf("转换插件协议清单失败: %w", err)
-		}
-		value, err := json.Marshal(protocolManifest, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true))
-		if err != nil {
-			return nil, fmt.Errorf("编码插件协议清单失败: %w", err)
-		}
-		return value, nil
+	if !regularFile(source) {
+		return nil, fmt.Errorf("插件缺少 %s，请先运行 plugin build --target all", source)
 	}
 	payload, err := os.ReadFile(source)
 	if err != nil {
 		return nil, fmt.Errorf("读取完整插件协议清单失败: %w", err)
 	}
 	var value protocolplugin.Manifest
-	if err := json.Unmarshal(payload, &value); err != nil {
+	if err := json.Unmarshal(payload, &value, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("解析完整插件协议清单失败: %w", err)
 	}
 	if err := protocolplugin.ValidateManifest(value); err != nil {
 		return nil, fmt.Errorf("校验完整插件协议清单失败: %w", err)
 	}
-	if string(value.Code) != item.Metadata.Code || value.Version != item.Metadata.Version {
+	if string(value.Code) != item.Metadata.Code || value.Version != item.Metadata.Version || value.Protocol.Range != item.Sparq.Protocol {
 		return nil, fmt.Errorf("完整插件协议清单身份不一致: 得到 %s@%s，主清单要求 %s@%s", value.Code, value.Version, item.Metadata.Code, item.Metadata.Version)
+	}
+	if options.FrontendOnly && value.Runtime != "" {
+		return nil, fmt.Errorf("插件 %s 声明了后端，不允许按纯前端包交付", value.Code)
+	}
+	backend, frontend := options.BackendPath, options.FrontendPath
+	if backend == "" && value.Runtime != "" {
+		name := string(value.Code)
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		for _, dir := range []string{"release/bin", "bin"} {
+			if path := filepath.Join(root, dir, name); regularFile(path) {
+				backend = path
+				break
+			}
+		}
+	}
+	if frontend == "" {
+		if path := filepath.Join(root, "frontend", "dist"); isPackageDirectory(path) {
+			frontend = path
+		}
+	}
+	if err := buildpipeline.VerifyBuild(root, payload, value, backend, frontend); err != nil {
+		return nil, err
 	}
 	result, err := json.Marshal(value, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true))
 	if err != nil {
@@ -162,4 +176,9 @@ func commandDefault(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func isPackageDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

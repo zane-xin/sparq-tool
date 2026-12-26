@@ -1,16 +1,15 @@
 package scaffold
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
@@ -49,10 +48,7 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 	if relative == "" {
 		return "", fmt.Errorf("插件缺少 manifest/manifest.go: %s", root)
 	}
-	dir := filepath.Join(root, filepath.FromSlash(relative))
-	manifestPath := filepath.Join(dir, "manifest.go")
-	manifestSource, packageName, err := prepareManifestSource(manifestPath)
-	if err != nil {
+	if err := ensureFrontendNotDeclared(filepath.Join(root, relative)); err != nil {
 		return "", err
 	}
 	frontendDir := filepath.Join(root, "frontend")
@@ -73,12 +69,6 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		return "", fmt.Errorf("检查前端目录失败: %w", statErr)
 	}
 
-	helperPath := filepath.Join(dir, "frontend.go")
-	if _, err := os.Stat(helperPath); err == nil {
-		return "", fmt.Errorf("前端 Manifest 辅助文件已存在，不会覆盖: %s", helperPath)
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("检查前端 Manifest 辅助文件失败: %w", err)
-	}
 	buildConfigPath := filepath.Join(root, "sparq.build.yaml")
 	_, buildConfigErr := os.Stat(buildConfigPath)
 	buildConfigExisted := buildConfigErr == nil
@@ -86,10 +76,6 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		return "", fmt.Errorf("检查插件构建配置失败: %w", buildConfigErr)
 	}
 
-	originalManifest, err := os.ReadFile(manifestPath)
-	if err != nil {
-		return "", fmt.Errorf("读取插件 Manifest 源文件失败: %w", err)
-	}
 	originalGenerated, generatedErr := os.ReadFile(filepath.Join(root, manifest.DefaultGeneratedFileName))
 	generatedExisted := generatedErr == nil
 	if generatedErr != nil && !os.IsNotExist(generatedErr) {
@@ -97,8 +83,6 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 	}
 
 	rollback := func() {
-		_ = os.WriteFile(manifestPath, originalManifest, 0o644)
-		_ = os.Remove(helperPath)
 		generatedPath := filepath.Join(root, manifest.DefaultGeneratedFileName)
 		if generatedExisted {
 			_ = os.WriteFile(generatedPath, originalGenerated, 0o644)
@@ -107,7 +91,7 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		}
 		if frontendExisted {
 			for relative := range map[string]struct{}{
-				"package.json": {}, "tsconfig.json": {}, "vite.config.ts": {}, "README.md": {}, "index.html": {},
+				"manifest.json": {}, "package.json": {}, "tsconfig.json": {}, "vite.config.ts": {}, "README.md": {}, "index.html": {},
 				filepath.Join("src", "App.vue"): {}, filepath.Join("src", "frontend.ts"): {},
 				filepath.Join("src", "main.ts"): {}, filepath.Join("src", "bootstrap.ts"): {},
 				filepath.Join("src", "style.scss"): {},
@@ -122,6 +106,7 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		}
 	}
 
+	mode, _ := localplugins.IndexedRuntime(root)
 	if _, err := initFrontend(frontendOptions{name: pluginManifest.Metadata.Code, dir: frontendDir}); err != nil {
 		rollback()
 		return "", err
@@ -132,15 +117,6 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 			return "", fmt.Errorf("写入插件构建配置失败: %w", err)
 		}
 	}
-	if err := os.WriteFile(manifestPath, manifestSource, 0o644); err != nil {
-		rollback()
-		return "", fmt.Errorf("更新插件 Manifest 源文件失败: %w", err)
-	}
-	helperSource := frontendManifestHelper(packageName)
-	if err := os.WriteFile(helperPath, []byte(helperSource), 0o644); err != nil {
-		rollback()
-		return "", fmt.Errorf("写入前端 Manifest 辅助文件失败: %w", err)
-	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, manifest.DefaultFileName)})
 	if err != nil {
 		rollback()
@@ -150,95 +126,38 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		rollback()
 		return "", fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
 	}
+	if mode != "" {
+		if err := localplugins.SaveIndex(root, mode); err != nil {
+			rollback()
+			return "", err
+		}
+	}
 	return frontendDir, nil
 }
 
-func prepareManifestSource(path string) ([]byte, string, error) {
-	source, err := os.ReadFile(path)
+// 前端入口由基础清单统一注入，已有 Go 自定义声明必须先手工迁移，避免 Compose 覆盖。
+func ensureFrontendNotDeclared(dir string) error {
+	packages, err := parser.ParseDir(token.NewFileSet(), dir, func(info os.FileInfo) bool { return !strings.HasSuffix(info.Name(), "_test.go") }, parser.SkipObjectResolution)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, "", fmt.Errorf("插件缺少 Manifest 源文件: %s", path)
-		}
-		return nil, "", fmt.Errorf("读取插件 Manifest 源文件失败: %w", err)
+		return err
 	}
-	if strings.Contains(string(source), "ComponentKindFrontend") || strings.Contains(string(source), "FrontendManifest") {
-		return nil, "", fmt.Errorf("插件 Manifest 已包含前端声明，请手工维护，未生成前端文件")
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.ParseComments)
-	if err != nil {
-		return nil, "", fmt.Errorf("解析插件 Manifest 源文件失败: %w", err)
-	}
-	var compose *ast.FuncDecl
-	for _, declaration := range file.Decls {
-		function, ok := declaration.(*ast.FuncDecl)
-		if ok && function.Recv == nil && function.Name.Name == "Compose" {
-			compose = function
-			break
-		}
-	}
-	if compose == nil || compose.Body == nil || compose.Type.Params == nil || compose.Type.Params.NumFields() != 1 {
-		return nil, "", fmt.Errorf("插件 Manifest 缺少可修改的 Compose(base plugin.Manifest) 函数")
-	}
-	field := compose.Type.Params.List[0]
-	if len(field.Names) != 1 {
-		return nil, "", fmt.Errorf("插件 Manifest Compose 参数必须有明确名称")
-	}
-	param := field.Names[0].Name
-	validationIndex := -1
-	for index, statement := range compose.Body.List {
-		found := false
-		ast.Inspect(statement, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
+	for _, pkg := range packages {
+		for path, file := range pkg.Files {
+			var field string
+			ast.Inspect(file, func(n ast.Node) bool {
+				if a, ok := n.(*ast.AssignStmt); ok {
+					for _, lhs := range a.Lhs {
+						if s, ok := lhs.(*ast.SelectorExpr); ok && (s.Sel.Name == "Frontend" || s.Sel.Name == "Entries" || s.Sel.Name == "Capabilities") {
+							field = s.Sel.Name
+						}
+					}
+				}
+				return field == ""
+			})
+			if field != "" {
+				return fmt.Errorf("%s 已包含前端声明 %s，请先迁入 frontend/manifest.json", path, field)
 			}
-			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if ok && selector.Sel.Name == "ValidateManifest" {
-				found = true
-			}
-			return !found
-		})
-		if found {
-			validationIndex = index
-			break
 		}
 	}
-	if validationIndex < 0 {
-		return nil, "", fmt.Errorf("插件 Manifest Compose 缺少 ValidateManifest 调用，无法安全增加前端声明")
-	}
-	call := &ast.ExprStmt{X: &ast.CallExpr{
-		Fun:  &ast.Ident{Name: "sparqToolGeneratedFrontend"},
-		Args: []ast.Expr{&ast.UnaryExpr{Op: token.AND, X: &ast.Ident{Name: param}}},
-	}}
-	compose.Body.List = append(compose.Body.List, nil)
-	copy(compose.Body.List[validationIndex+1:], compose.Body.List[validationIndex:])
-	compose.Body.List[validationIndex] = call
-	var output bytes.Buffer
-	err = format.Node(&output, token.NewFileSet(), file)
-	if err != nil {
-		return nil, "", fmt.Errorf("格式化插件 Manifest 源文件失败: %w", err)
-	}
-	return output.Bytes(), file.Name.Name, nil
-}
-
-func frontendManifestHelper(packageName string) string {
-	return fmt.Sprintf(`package %s
-
-import (
-	"github.com/zane-xin/sparq-protocol/plugin"
-	"github.com/zane-xin/sparq-protocol/protocol"
-)
-
-func sparqToolGeneratedFrontend(base *plugin.Manifest) {
-	const componentID protocol.ComponentID = "admin"
-	base.Components = append(base.Components, plugin.ComponentManifest{
-		ID: componentID, Kind: plugin.ComponentKindFrontend, Language: "typescript",
-		Frontend: &plugin.FrontendComponent{},
-	})
-	base.Frontend = &plugin.FrontendManifest{
-		Component: componentID, HostAPI: plugin.FrontendHostAPIV1,
-		RuntimeProfile: plugin.FrontendRuntimeProfileAdminV1,
-	}
-}
-`, packageName)
+	return nil
 }

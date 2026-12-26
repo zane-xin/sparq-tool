@@ -14,6 +14,26 @@ import (
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
+// 测试替身模拟已执行 Compose 的导出结果，避免把基础 YAML 当作完整清单。
+func build(ctx context.Context, options Options, run commandRunner) (Result, error) {
+	return buildWithRunners(ctx, options, run, func(_ context.Context, root string) ([]byte, error) {
+		path := filepath.Join(root, manifest.DefaultFileName)
+		base, err := manifest.Load(path)
+		if err != nil {
+			return nil, err
+		}
+		out, err := base.ProtocolManifest()
+		if err != nil {
+			return nil, err
+		}
+		out.Runtime = protocolplugin.RuntimeLocal
+		if err := manifest.MergeFrontendArtifacts(&out, path, ""); err != nil {
+			return nil, err
+		}
+		return json.Marshal(out)
+	})
+}
+
 func TestBuildRunsGoAndFrontendStages(t *testing.T) {
 	root := createPlugin(t, true, true)
 	writeFile(t, root, ConfigFileName, `version: 1
@@ -116,9 +136,8 @@ func TestRequireSharedFrontendEntryArtifactsAcceptsTrustedRoot(t *testing.T) {
 
 func TestRequireSharedFrontendEntryArtifactsRejectsLocalIframeWithoutArtifact(t *testing.T) {
 	manifest := protocolplugin.Manifest{
-		Components: []protocolplugin.ComponentManifest{{ID: "admin", Kind: protocolplugin.ComponentKindFrontend, Frontend: &protocolplugin.FrontendComponent{}}},
 		Entries: []protocolplugin.EntryManifest{{
-			Component: "admin", Name: "admin", Type: protocolplugin.EntryTypePage,
+			Name: "admin", Type: protocolplugin.EntryTypePage,
 			Sandbox: protocolplugin.EntrySandboxIframe, LoadMode: protocolplugin.EntryLoadModeLocal,
 		}},
 	}
@@ -211,7 +230,7 @@ func TestBuildExportsValidatedManifest(t *testing.T) {
 	root := createPlugin(t, true, false)
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "1.0.0", Description: "composed",
-		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: []protocolplugin.RuntimeKind{protocolplugin.RuntimeLocal},
+		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
 	}
 	payload, err := json.Marshal(built)
 	if err != nil {
@@ -240,13 +259,18 @@ func TestBuildExportsValidatedManifest(t *testing.T) {
 
 func TestResolveManifestUsesExportedLifecycleDeclaration(t *testing.T) {
 	root := createPlugin(t, true, false)
+	writeFile(t, root, "bootstrap/instance.go", `package bootstrap
+ import "context"
+ type Instance struct{}
+ func (Instance) Migrate(context.Context)error{return nil}
+ func (*Instance) Install(context.Context)error{return nil}`)
 	item, err := manifest.Load(filepath.Join(root, manifest.DefaultFileName))
 	if err != nil {
 		t.Fatal(err)
 	}
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "1.0.0",
-		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: []protocolplugin.RuntimeKind{protocolplugin.RuntimeHTTP},
+		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeRemote,
 		Lifecycle: protocolplugin.LifecycleManifest{Operations: []protocolplugin.LifecyclePhase{protocolplugin.PhaseMigrate, protocolplugin.PhaseInstall}},
 	}
 	payload, err := json.Marshal(built)
@@ -268,19 +292,11 @@ func TestResolveManifestUsesExportedLifecycleDeclaration(t *testing.T) {
 }
 
 func TestResolveManifestAcceptsNonDefaultManifestPath(t *testing.T) {
-	root := createPlugin(t, false, false)
+	root := createPlugin(t, false, true)
 	manifestPath := filepath.Join(root, "plugin.dev.yaml")
 	if err := os.Rename(filepath.Join(root, manifest.DefaultFileName), manifestPath); err != nil {
 		t.Fatal(err)
 	}
-	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := manifest.WriteGo(generated); err != nil {
-		t.Fatal(err)
-	}
-
 	complete, err := ResolveManifest(context.Background(), manifestPath)
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +310,7 @@ func TestBuildRejectsExportedManifestIdentityMismatch(t *testing.T) {
 	root := createPlugin(t, true, false)
 	built := protocolplugin.Manifest{
 		ID: "other", Code: "other", Name: "Other", Version: "1.0.0",
-		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: []protocolplugin.RuntimeKind{protocolplugin.RuntimeLocal},
+		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
 	}
 	payload, err := json.Marshal(built)
 	if err != nil {
@@ -313,8 +329,8 @@ func TestBuildRejectsExportedManifestIdentityMismatch(t *testing.T) {
 	}
 }
 
-func TestBuildFrontendTargetDoesNotExportManifest(t *testing.T) {
-	root := createPlugin(t, false, true)
+func TestBuildFrontendTargetForMixedPluginDoesNotExportManifest(t *testing.T) {
+	root := createPlugin(t, true, true)
 	writeFile(t, filepath.Join(root, "frontend"), "package-lock.json", "{}\n")
 	exported := false
 	result, err := buildWithRunners(context.Background(), Options{Dir: root, Target: TargetFrontend}, func(_ context.Context, _ string, name string, _ ...string) ([]byte, error) {
@@ -359,17 +375,21 @@ metadata:
   version: 1.0.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
 `)
-	writeFile(t, root, "bootstrap.go", "package demo\n")
 	if withGo {
+		writeFile(t, root, "bootstrap.go", "package demo\n")
+		writeFile(t, root, "manifest/manifest.go", `package manifest
+ import "github.com/zane-xin/sparq-protocol/plugin"
+ func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`)
 		writeFile(t, root, "go.mod", "module example.com/demo\n\ngo 1.25\n")
 		writeFile(t, root, "cmd/demo/main.go", "package main\nfunc main() {}\n")
 	}
 	if withFrontend {
+		writeFile(t, root, "frontend/manifest.json", `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`)
 		writeFile(t, filepath.Join(root, "frontend"), "package.json", `{"version":"1.0.0","scripts":{"build":"vite build"}}`)
+	}
+	if !withGo {
+		return root
 	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
 	if err != nil {

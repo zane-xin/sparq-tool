@@ -27,7 +27,6 @@ type Plan struct {
 	AppCWD                string
 	AppDevSecret          string
 	PluginID              string
-	PluginComponent       string
 	ManifestPath          string
 	LifecycleSessionID    string
 	LifecycleSourceDigest string
@@ -65,7 +64,6 @@ func NewPlan(config Config, options Options) Plan {
 		AppCWD:             config.App.CWD,
 		AppDevSecret:       config.App.DevSecret,
 		PluginID:           config.Plugin.ID,
-		PluginComponent:    config.Plugin.Component,
 		ManifestPath:       config.Plugin.Manifest,
 		PluginEndpoint:     config.Plugin.Endpoint,
 		PluginHealthPath:   defaultString(config.Plugin.Health, "/healthz"),
@@ -134,6 +132,11 @@ func isRegularFile(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// 纯前端只登记开发入口，不要求为不存在的 Runner 分配端口和密钥。
+func (p Plan) frontendOnly() bool {
+	return p.FrontendEnabled && !isRegularFile(filepath.Join(filepath.Dir(p.ManifestPath), "go.mod")) && isRegularFile(filepath.Join(filepath.Dir(p.ManifestPath), manifest.FrontendFileName))
+}
+
 // Validate 校验执行计划及其开发边界。
 func (p Plan) Validate() error {
 	if strings.TrimSpace(p.PluginID) == "" {
@@ -142,17 +145,21 @@ func (p Plan) Validate() error {
 	if strings.TrimSpace(p.AppEndpoint) == "" {
 		return fmt.Errorf("app.endpoint 不能为空")
 	}
-	if strings.TrimSpace(p.PluginEndpoint) == "" {
-		return fmt.Errorf("plugin.endpoint 不能为空")
-	}
-	if strings.TrimSpace(p.PluginCommand) == "" {
-		return fmt.Errorf("plugin.command 不能为空")
-	}
-	if strings.TrimSpace(p.PluginSecret) == "" {
-		return fmt.Errorf("plugin.secret 不能为空")
-	}
-	if len(p.PluginSecret) < 32 {
-		return fmt.Errorf("plugin.secret 至少需要 32 字节")
+	if !p.frontendOnly() {
+		if strings.TrimSpace(p.PluginEndpoint) == "" {
+			return fmt.Errorf("plugin.endpoint 不能为空")
+		}
+		if strings.TrimSpace(p.PluginCommand) == "" {
+			return fmt.Errorf("plugin.command 不能为空")
+		}
+		if strings.TrimSpace(p.PluginSecret) == "" {
+			return fmt.Errorf("plugin.secret 不能为空")
+		}
+		if len(p.PluginSecret) < 32 {
+			return fmt.Errorf("plugin.secret 至少需要 32 字节")
+		}
+	} else if p.ReloadEnabled || p.PluginCommand != "" {
+		return fmt.Errorf("纯前端插件不支持后端启动命令或热更新")
 	}
 	if p.FrontendEnabled && len(p.AppDevSecret) < 32 {
 		return fmt.Errorf("frontend.enabled=true 时 app.dev_secret 至少需要 32 字节")
@@ -198,7 +205,7 @@ func (p Plan) Validate() error {
 	if _, err := endpointURL(p.AppEndpoint, p.AppHealthPath); err != nil {
 		return fmt.Errorf("app.endpoint 无效: %w", err)
 	}
-	if _, err := endpointURL(p.PluginEndpoint, p.PluginHealthPath); err != nil {
+	if _, err := endpointURL(p.PluginEndpoint, p.PluginHealthPath); !p.frontendOnly() && err != nil {
 		return fmt.Errorf("plugin.endpoint 无效: %w", err)
 	}
 	if _, err := os.Stat(p.ManifestPath); err != nil {
@@ -212,11 +219,7 @@ func (p Plan) Validate() error {
 		return fmt.Errorf("插件清单 code %q 与 plugin.id %q 不一致", item.Metadata.Code, p.PluginID)
 	}
 	if p.FrontendEnabled {
-		usesManifestModule, err := manifest.UsesManifestModule(p.ManifestPath)
-		if err != nil {
-			return fmt.Errorf("检查插件 Manifest 组合模块失败: %w", err)
-		}
-		if item.Spec.Frontend == nil && !usesManifestModule {
+		if !item.HasFrontend() {
 			return fmt.Errorf("frontend.enabled=true 时插件清单必须声明 trusted frontend root")
 		}
 		if p.FrontendURL == "" {

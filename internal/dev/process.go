@@ -21,7 +21,7 @@ func ensureManagedEndpointsAvailable(plan Plan) error {
 		enabled  bool
 	}{
 		{name: "宿主", endpoint: plan.AppEndpoint, enabled: plan.AppCommand != ""},
-		{name: "插件后端", endpoint: plan.PluginEndpoint, enabled: true},
+		{name: "插件后端", endpoint: plan.PluginEndpoint, enabled: !plan.frontendOnly()},
 	}
 	if plan.FrontendEnabled {
 		for _, target := range plan.frontendProcessTargets() {

@@ -9,11 +9,19 @@ import (
 )
 
 func readGoWorkUseDirs(root string) ([]string, error) {
-	path := filepath.Join(root, "go.work")
+	if path := os.Getenv("GOWORK"); filepath.IsAbs(path) {
+		return readGoWorkFile(path)
+	}
+	return readGoWorkFile(filepath.Join(root, "go.work"))
+}
+
+// GOWORK 可以指向任意文件名，use 中的相对路径始终以该文件所在目录为基准。
+func readGoWorkFile(path string) ([]string, error) {
+	root := filepath.Dir(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("工作区根目录缺少 go.work: %s", root)
+			return nil, fmt.Errorf("工作区缺少 go.work 文件: %s", path)
 		}
 		return nil, err
 	}

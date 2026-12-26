@@ -86,7 +86,4 @@ metadata:
   version: 0.1.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local, http]
 `

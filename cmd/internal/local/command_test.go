@@ -7,6 +7,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 )
 
 func TestLocalCommandSurface(t *testing.T) {
@@ -26,6 +29,7 @@ func TestLocalCommandSurface(t *testing.T) {
 }
 
 func TestLocalListCommandReadsGoWorkPlugins(t *testing.T) {
+	t.Setenv("GOWORK", "")
 	root := t.TempDir()
 	writeLocalCommandFile(t, filepath.Join(root, "go.work"), "use ./plugins/cms\n")
 	writeLocalCommandFile(t, filepath.Join(root, "plugins", "cms", "plugin.yaml"), `apiVersion: sparq.io/v1
@@ -37,12 +41,14 @@ metadata:
   version: 0.1.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
 `)
 	writeLocalCommandFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
 
+	dir := filepath.Join(root, "plugins", "cms")
+	writeLocalCommandFile(t, filepath.Join(dir, "manifest", "manifest.go"), "package manifest\nfunc Compose(a int)(int,error){return a,nil}")
+	if err := localplugins.SaveIndex(dir, plugin.RuntimeLocal); err != nil {
+		t.Fatal(err)
+	}
 	var output bytes.Buffer
 	command := newListCommand()
 	command.SetOut(&output)

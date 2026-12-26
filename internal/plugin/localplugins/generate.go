@@ -2,6 +2,7 @@ package localplugins
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"os"
@@ -23,22 +24,14 @@ type GenerateOptions struct {
 
 // Entry 描述一个 local 插件注册项。
 type Entry struct {
-	Code          string
-	ComponentID   string
-	Module        string
-	ImportAlias   string
-	Name          string
-	Version       string
-	Description   string
-	DocsURL       string
-	Path          string
-	Authors       []manifest.Author
-	Runtimes      []string
-	Provides      []plugin.ProvideSpec
-	Requires      []plugin.RequireSpec
-	Entries       []plugin.EntryManifest
-	Capabilities  []plugin.FrontendCapability
-	Contributions plugin.ContributionManifest
+	Code        string
+	Module      string
+	ImportAlias string
+	Name        string
+	Version     string
+	Description string
+	DocsURL     string
+	Path        string
 }
 
 type templateData struct {
@@ -113,6 +106,7 @@ func Write(result GenerateResult) error {
 
 func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Entry, error) {
 	var entries []Entry
+	var issues []error
 	for _, dir := range dirs {
 		manifestPath := filepath.Join(dir, manifest.DefaultFileName)
 		if !exists(manifestPath) {
@@ -122,15 +116,15 @@ func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Ent
 		if err != nil {
 			return nil, err
 		}
-		protocolManifest, err := pluginManifest.ProtocolManifest()
-		if err != nil {
-			return nil, fmt.Errorf("转换插件清单 %s: %w", manifestPath, err)
+		if !exists(filepath.Join(dir, "go.mod")) {
+			continue
 		}
-		componentID, local, err := localComponent(protocolManifest)
+		mode, err := IndexedRuntime(dir)
 		if err != nil {
-			return nil, fmt.Errorf("检查插件 %s local component: %w", manifestPath, err)
+			issues = append(issues, err)
+			continue
 		}
-		if !local {
+		if !mode.Supports(plugin.RuntimeLocal) {
 			continue
 		}
 		if checkGeneratedManifest {
@@ -151,15 +145,14 @@ func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Ent
 			return nil, err
 		}
 		entries = append(entries, Entry{
-			Code: pluginManifest.Metadata.Code, ComponentID: componentID, Module: module,
+			Code: pluginManifest.Metadata.Code, Module: module,
 			ImportAlias: strings.ReplaceAll(pluginManifest.Metadata.Code, "-", "_") + "plugin",
 			Name:        pluginManifest.Metadata.Name, Version: pluginManifest.Metadata.Version,
 			Description: pluginManifest.Metadata.Description, DocsURL: pluginManifest.Metadata.Docs, Path: filepath.ToSlash(relativePath),
-			Authors:  pluginManifest.Metadata.Authors,
-			Runtimes: pluginManifest.Spec.Runtime.Supported, Entries: pluginManifest.Spec.Entries,
-			Provides: protocolManifest.Provides, Requires: protocolManifest.Requires,
-			Capabilities: pluginManifest.Spec.Capabilities, Contributions: protocolManifest.Contributions,
 		})
+	}
+	if len(issues) > 0 {
+		return nil, errors.Join(issues...)
 	}
 	sort.Slice(entries, func(i int, j int) bool {
 		return entries[i].Code < entries[j].Code
@@ -184,42 +177,6 @@ func render(entries []Entry) ([]byte, error) {
 		return nil, fmt.Errorf("格式化本地源码插件入口失败: %w", err)
 	}
 	return content, nil
-}
-
-func supportsLocal(runtimes []string) bool {
-	for _, runtime := range runtimes {
-		if strings.TrimSpace(runtime) == "local" {
-			return true
-		}
-	}
-	return false
-}
-
-func localComponent(manifest plugin.Manifest) (string, bool, error) {
-	if len(manifest.Components) == 0 {
-		return "", supportsRuntime(manifest.Runtime, plugin.RuntimeLocal), nil
-	}
-	componentID := ""
-	for _, component := range manifest.Components {
-		language := strings.ToLower(strings.TrimSpace(component.Language))
-		if (language != "" && language != "go") || !supportsRuntime(component.Runtime, plugin.RuntimeLocal) {
-			continue
-		}
-		if componentID != "" {
-			return "", false, fmt.Errorf("多个 Go local component 需要显式 package assembly")
-		}
-		componentID = string(component.ID)
-	}
-	return componentID, componentID != "", nil
-}
-
-func supportsRuntime(runtimes []plugin.RuntimeKind, target plugin.RuntimeKind) bool {
-	for _, runtime := range runtimes {
-		if runtime == target {
-			return true
-		}
-	}
-	return false
 }
 
 func readModule(path string) (string, error) {

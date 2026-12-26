@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	protocolplugin "github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 	"gopkg.in/yaml.v3"
 )
@@ -79,11 +80,14 @@ type commandRunner func(context.Context, string, string, ...string) ([]byte, err
 type manifestExporter func(context.Context, string) ([]byte, error)
 
 func Build(ctx context.Context, options Options) (Result, error) {
-	return buildWithRunners(ctx, options, runCommand, runGeneratedManifestCommand)
-}
-
-func build(ctx context.Context, options Options, run commandRunner) (Result, error) {
-	return buildWithRunners(ctx, options, run, nil)
+	result, err := buildWithRunners(ctx, options, runCommand, runGeneratedManifestCommand)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := RecordBuild(options.Dir, result, nil); err != nil {
+		return Result{}, err
+	}
+	return result, nil
 }
 
 func buildWithRunners(ctx context.Context, options Options, run commandRunner, export manifestExporter) (Result, error) {
@@ -134,17 +138,25 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 			return Result{}, err
 		}
 	}
-	generated, err := generateManifest(root, target != TargetFrontend)
-	if err != nil {
-		return Result{}, err
+	if !regularFile(filepath.Join(root, "go.mod")) && (!frontendEnabled || !item.HasFrontend()) {
+		return Result{}, fmt.Errorf("插件 %s 缺少可构建的 Go 或前端声明", item.Metadata.Code)
 	}
-	if err := manifest.WriteGo(generated); err != nil {
-		return Result{}, fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
+	if target == TargetAll && item.HasFrontend() && !result.FrontendBuilt {
+		return Result{}, fmt.Errorf("插件 %s 缺少本次前端构建产物", item.Metadata.Code)
 	}
-	if err := manifest.CheckGo(generated); err != nil {
-		return Result{}, err
+	if regularFile(filepath.Join(root, "go.mod")) {
+		generated, err := generateManifest(root, target == TargetAll)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := manifest.WriteGo(generated); err != nil {
+			return Result{}, fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
+		}
+		if err := manifest.CheckGo(generated); err != nil {
+			return Result{}, err
+		}
 	}
-	if target == TargetFrontend {
+	if target == TargetFrontend && regularFile(filepath.Join(root, "go.mod")) {
 		return result, nil
 	}
 	if goEnabled && (target == TargetAll || target == TargetGo) {
@@ -153,9 +165,23 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 			return Result{}, err
 		}
 	}
+	if target == TargetGo && item.HasFrontend() {
+		if export != nil {
+			if _, err := ResolveManifest(ctx, filepath.Join(root, manifest.DefaultFileName)); err != nil {
+				return Result{}, err
+			}
+		}
+		return result, nil
+	}
 	manifestPath, err := exportManifest(ctx, root, item, export)
 	if err != nil {
 		return Result{}, err
+	}
+	if regularFile(filepath.Join(root, "go.mod")) {
+		if err := writeCallReport(root, item); err != nil {
+			_ = invalidateBuiltManifest(root)
+			return Result{}, err
+		}
 	}
 	result.ManifestPath = manifestPath
 	return result, nil
@@ -179,13 +205,12 @@ func ResolveManifest(ctx context.Context, manifestPath string) (protocolplugin.M
 		return protocolplugin.Manifest{}, err
 	}
 	root := filepath.Dir(manifestPath)
-	generatedPath := filepath.Join(root, manifest.DefaultGeneratedFileName)
-	if regularFile(generatedPath) {
+	if regularFile(filepath.Join(root, "go.mod")) {
 		generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
 		if err != nil {
 			return protocolplugin.Manifest{}, err
 		}
-		if err := manifest.CheckGo(generated); err != nil {
+		if err := manifest.WriteGo(generated); err != nil {
 			return protocolplugin.Manifest{}, err
 		}
 	}
@@ -193,10 +218,10 @@ func ResolveManifest(ctx context.Context, manifestPath string) (protocolplugin.M
 }
 
 func resolveManifest(ctx context.Context, root, manifestPath string, item manifest.Manifest, export manifestExporter) (protocolplugin.Manifest, error) {
-	manifestCommand := filepath.Join(root, "cmd", "manifest")
+
 	var payload []byte
 	var err error
-	if export != nil && (regularFile(filepath.Join(root, "go.mod")) || directory(manifestCommand)) {
+	if export != nil && regularFile(filepath.Join(root, "go.mod")) {
 		payload, err = export(ctx, root)
 		if err != nil {
 			return protocolplugin.Manifest{}, err
@@ -212,7 +237,7 @@ func resolveManifest(ctx context.Context, root, manifestPath string, item manife
 		if err := manifest.MergeFrontendEntryArtifact(&protocolManifest, manifestPath); err != nil {
 			return protocolplugin.Manifest{}, fmt.Errorf("合并插件 frontend entry artifact 失败: %w", err)
 		}
-		payload, err = json.Marshal(protocolManifest, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true))
+		payload, err = json.Marshal(protocolManifest, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true), jsontext.ReorderRawObjects(true))
 		if err != nil {
 			return protocolplugin.Manifest{}, fmt.Errorf("编码插件基础 Manifest 失败: %w", err)
 		}
@@ -224,14 +249,52 @@ func resolveManifest(ctx context.Context, root, manifestPath string, item manife
 	if err := manifest.MergeFrontendEntryArtifact(&complete, manifestPath); err != nil {
 		return protocolplugin.Manifest{}, fmt.Errorf("合并插件 frontend entry artifact 失败: %w", err)
 	}
+	// 前端唯一来源为 frontend/manifest.json 及本次构建产物。Go 组合只能引用入口，不能覆盖它。
+	if regularFile(filepath.Join(root, "go.mod")) {
+		expected, err := item.ProtocolManifest()
+		if err != nil {
+			return protocolplugin.Manifest{}, err
+		}
+		if err := manifest.MergeFrontendArtifacts(&expected, manifestPath, ""); err != nil {
+			return protocolplugin.Manifest{}, err
+		}
+		if err := manifest.MergeFrontendEntryArtifact(&expected, manifestPath); err != nil {
+			return protocolplugin.Manifest{}, err
+		}
+		frontend := func(v protocolplugin.Manifest) ([]byte, error) {
+			return json.Marshal(protocolplugin.Manifest{Frontend: v.Frontend, Entries: v.Entries, Capabilities: v.Capabilities}, json.Deterministic(true))
+		}
+		want, err := frontend(expected)
+		if err != nil {
+			return protocolplugin.Manifest{}, err
+		}
+		got, err := frontend(complete)
+		if err != nil {
+			return protocolplugin.Manifest{}, err
+		}
+		if !bytes.Equal(got, want) {
+			return protocolplugin.Manifest{}, fmt.Errorf("插件 %s 的 Compose 改写了前端声明，请只在 %s 维护前端", item.Metadata.Code, manifest.FrontendFileName)
+		}
+		if complete.Runtime == "" {
+			return protocolplugin.Manifest{}, fmt.Errorf("Go 插件 %s 需要声明后端运行方式", item.Metadata.Code)
+		}
+	}
 	if err := requireSharedFrontendEntryArtifacts(complete); err != nil {
 		return protocolplugin.Manifest{}, err
 	}
 	if err := protocolplugin.ValidateManifest(complete); err != nil {
 		return protocolplugin.Manifest{}, fmt.Errorf("校验插件完整 Manifest 失败: %w", err)
 	}
-	if string(complete.Code) != item.Metadata.Code || complete.Version != item.Metadata.Version {
+	if string(complete.Code) != item.Metadata.Code || complete.Version != item.Metadata.Version || complete.Protocol.Range != item.Sparq.Protocol {
 		return protocolplugin.Manifest{}, fmt.Errorf("完整 Manifest 身份不一致: 得到 %s@%s，主清单要求 %s@%s", complete.Code, complete.Version, item.Metadata.Code, item.Metadata.Version)
+	}
+	if err := manifest.ValidateOperations(root, complete); err != nil {
+		return protocolplugin.Manifest{}, err
+	}
+	if complete.Runtime != "" && filepath.Base(manifestPath) == manifest.DefaultFileName {
+		if err := localplugins.SaveIndex(root, complete.Runtime); err != nil {
+			return protocolplugin.Manifest{}, err
+		}
 	}
 	return complete, nil
 }
@@ -242,7 +305,7 @@ func exportManifest(ctx context.Context, root string, item manifest.Manifest, ex
 		return "", err
 	}
 	output := filepath.Join(root, "release", "manifest.json")
-	encoded, err := json.Marshal(complete, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true))
+	encoded, err := json.Marshal(complete, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true), jsontext.ReorderRawObjects(true))
 	if err != nil {
 		return "", fmt.Errorf("编码插件完整 Manifest 失败: %w", err)
 	}
@@ -255,11 +318,10 @@ func exportManifest(ctx context.Context, root string, item manifest.Manifest, ex
 func requireSharedFrontendEntryArtifacts(value protocolplugin.Manifest) error {
 	for _, entry := range value.Entries {
 		// trusted full-app 由唯一 frontend root 激活，不对应 iframe 页面产物。
-		if entry.LoadMode == protocolplugin.EntryLoadModeRemote || entry.Sandbox == protocolplugin.EntrySandboxTrusted || entry.Component == "" {
+		if entry.LoadMode == protocolplugin.EntryLoadModeRemote || entry.Sandbox == protocolplugin.EntrySandboxTrusted {
 			continue
 		}
-		component, exists := value.Component(entry.Component)
-		if !exists || component.Frontend == nil || entry.Artifact != nil {
+		if entry.Artifact != nil {
 			continue
 		}
 		return fmt.Errorf("Frontend entry %s 缺少 frontend/%s，请启用 Vite build.manifest 后重新构建", entry.Name, entryArtifactFileName)
@@ -267,15 +329,7 @@ func requireSharedFrontendEntryArtifacts(value protocolplugin.Manifest) error {
 	return nil
 }
 
-func runManifestCommand(ctx context.Context, root string) ([]byte, error) {
-	return runManifestCommandAt(ctx, root, "./cmd/manifest")
-}
-
 func runGeneratedManifestCommand(ctx context.Context, root string) ([]byte, error) {
-	legacy := filepath.Join(root, "cmd", "manifest")
-	if directory(legacy) {
-		return runManifestCommand(ctx, root)
-	}
 	modulePath, err := readModulePath(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return nil, err
@@ -288,6 +342,7 @@ func runGeneratedManifestCommand(ctx context.Context, root string) ([]byte, erro
 	source := fmt.Sprintf(`package main
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"os"
 
@@ -295,7 +350,7 @@ import (
 )
 
 func main() {
-	if err := json.MarshalWrite(os.Stdout, pluginroot.Manifest()); err != nil {
+	if err := json.MarshalWrite(os.Stdout, pluginroot.Manifest(),json.Deterministic(true),jsontext.ReorderRawObjects(true)); err != nil {
 		panic(err)
 	}
 }
@@ -314,7 +369,7 @@ func main() {
 func runManifestCommandAt(ctx context.Context, root, packagePath string) ([]byte, error) {
 	command := exec.CommandContext(ctx, "go", "run", "-buildvcs=false", packagePath)
 	command.Dir = root
-	command.Env = append(os.Environ(), "GOWORK=off")
+
 	stdout := &limitedBuffer{limit: maxManifestOutputBytes}
 	stderr := &limitedBuffer{limit: maxManifestOutputBytes}
 	command.Stdout = stdout
@@ -630,7 +685,7 @@ func resolveRelative(base, value, field string) (string, error) {
 func runCommand(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	command := exec.CommandContext(ctx, name, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), "GOWORK=off")
+
 	return command.CombinedOutput()
 }
 

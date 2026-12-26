@@ -1,0 +1,232 @@
+package scaffold
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
+	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
+)
+
+func readScaffoldFile(t *testing.T, root, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+func writeScaffoldFile(t *testing.T, root, path, body string) {
+	t.Helper()
+	path = filepath.Join(root, path)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMakeUsesSingleRegistrationAndPreservesHandlers(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := readScaffoldFile(t, root, "bootstrap/register.go")
+	for _, opts := range []MakeOptions{
+		{Kind: "cap", Name: "Detail"}, {Kind: "job", Name: "Order"}, {Kind: "job", Name: "Another"},
+		{Kind: "schedule", Name: "CloseOrders"}, {Kind: "schedule", Name: "RunOrder", Job: "order"},
+		{Kind: "hook", Name: "BeforeCreate"}, {Kind: "hook-listener", Name: "CheckOrder"},
+		{Kind: "event", Name: "OrderPaid"}, {Kind: "event-listener", Name: "GrantPoints"},
+		{Kind: "event-listener", Name: "Monitor", Target: "shop:order.*"},
+	} {
+		opts.Dir = root
+		if err := Make(opts); err != nil {
+			t.Fatalf("%s %s: %v", opts.Kind, opts.Name, err)
+		}
+	}
+	if mode, err := localplugins.IndexedRuntime(root); err != nil || mode != plugin.RuntimeBoth {
+		t.Fatalf("索引 %v %v", mode, err)
+	}
+	if readScaffoldFile(t, root, "bootstrap/register.go") != register {
+		t.Fatal("重复改写了固定装配入口")
+	}
+	assertPathNotExists(t, root, "app/schedule/run_order.go")
+	for _, s := range []string{"HandleJob(", "HandleSchedule(", "HandleEvent(", "HandleHook(", "RegisterProvider(", "events.WithEnvelope(", "scheduler.WithRun("} {
+		assertFileContains(t, root, "bootstrap/registry_gen.go", s)
+	}
+	original := readScaffoldFile(t, root, "app/job/order.go") + "\n// 已实现订单业务。\n"
+	writeScaffoldFile(t, root, "app/job/order.go", original)
+	if err := Make(MakeOptions{Dir: root, Kind: "job", Name: "Order"}); err == nil || readScaffoldFile(t, root, "app/job/order.go") != original {
+		t.Fatalf("重名任务破坏手写代码 %v", err)
+	}
+	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manifest.CheckGo(generated); err != nil {
+		t.Fatal(err)
+	}
+	actual := readScaffoldFile(t, root, "bootstrap/registry_gen.go")
+	writeScaffoldFile(t, root, "bootstrap/registry_gen.go", "package bootstrap")
+	if err := manifest.CheckGo(generated); err == nil {
+		t.Fatal("未发现绑定过期")
+	}
+	if err := manifest.WriteGo(generated); err == nil || readScaffoldFile(t, root, "bootstrap/registry_gen.go") != "package bootstrap" {
+		t.Fatal("允许覆盖手写文件")
+	}
+	writeScaffoldFile(t, root, "bootstrap/registry_gen.go", actual)
+}
+
+func TestMakeValidatesMethodAndScheduleTarget(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Make(MakeOptions{Dir: root, Kind: "job", Name: "Invoice"}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := readScaffoldFile(t, root, "manifest/jobs.go")
+	writeScaffoldFile(t, root, "manifest/jobs.go", strings.Replace(jobs, `Name: "invoice"`, `Name: "invoice",Method:"Issue"`, 1))
+	opts := manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")}
+	if _, err := manifest.GenerateGo(opts); err == nil || !strings.Contains(err.Error(), "Issue") {
+		t.Fatalf("找不到实现时应定位具体方法 %v", err)
+	}
+	for _, signature := range []string{"(id int)error", "(ctx context.Context)(int,error)", "(ctx context.Context,a Input,b Input)error"} {
+		writeScaffoldFile(t, root, "app/job/invoice.go", `package job
+import "context"
+type Input struct{}
+func Issue`+signature+`{panic("test")}`)
+		if _, err := manifest.GenerateGo(opts); err == nil || !strings.Contains(err.Error(), "签名") {
+			t.Fatalf("无效签名 %v", err)
+		}
+	}
+	writeScaffoldFile(t, root, "app/job/invoice.go", `package job
+import "context"
+type Input struct{}
+func Issue(ctx context.Context,in Input)error{return nil}`)
+	generated, err := manifest.GenerateGo(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(generated.Content), "app/job.Input") || !strings.Contains(string(generated.Registry.Content), "job.Issue") {
+		t.Fatal("未从显式方法生成载荷类型")
+	}
+	unchanged := readScaffoldFile(t, root, "manifest/manifest.go")
+	for _, target := range []string{"invoice", "missing", "other:invoice"} {
+		if err := Make(MakeOptions{Dir: root, Kind: "schedule", Name: "Daily", Job: target}); err == nil || !strings.Contains(err.Error(), target) {
+			t.Fatalf("无效投递目标 %v", err)
+		}
+		assertPathNotExists(t, root, "manifest/schedules.go")
+		if readScaffoldFile(t, root, "manifest/manifest.go") != unchanged {
+			t.Fatal("校验失败后未恢复清单")
+		}
+	}
+}
+
+func TestMakeChecksListenerContracts(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, opts := range []MakeOptions{
+		{Kind: "hook", Name: "BeforeCreate"},
+		{Kind: "hook-listener", Name: "CheckOrder", Target: "shop:before.create"},
+		{Kind: "event", Name: "OrderPaid"},
+		{Kind: "event-listener", Name: "GrantPoints", Target: "order.paid"},
+		{Kind: "event-listener", Name: "Monitor", Target: "shop:order.*"},
+		{Kind: "event-listener", Name: "OnCoupon", Target: "coupon:coupon.used", Contract: "example.com/coupon/contract"},
+		{Kind: "hook-listener", Name: "CheckCoupon", Target: "coupon:before.use", Contract: "example.com/coupon/contract"},
+	} {
+		opts.Dir = root
+		if err := Make(opts); err != nil {
+			t.Fatalf("%s 生成失败 %v", opts.Name, err)
+		}
+	}
+	for _, expected := range []string{
+		`Input.Ref = "sparq.xin/sparq-plugins-shop/contract.BeforeCreateInput"`,
+		`Patch.Ref = "sparq.xin/sparq-plugins-shop/contract.BeforeCreatePatch"`,
+		`Payload.Ref = "sparq.xin/sparq-plugins-shop/contract.OrderPaid"`,
+		`Payload.Ref = "example.com/coupon/contract.CouponUsed"`,
+		`Patch.Ref = "example.com/coupon/contract.BeforeUsePatch"`,
+		`Input.Version = "v1"`, `Patch.Version = "v1"`, `Payload.Version = "v1"`,
+	} {
+		assertFileContains(t, root, "manifest_gen.go", expected)
+	}
+	if strings.Contains(readScaffoldFile(t, root, "manifest_gen.go"), `case "monitor"`) {
+		t.Fatal("不能为通配订阅生成固定 Payload")
+	}
+	opts := manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")}
+	for _, test := range []struct{ path, before, after, message string }{
+		{"app/hook/check_order.go", "contract.BeforeCreateInput", "contract.OrderPaid", "Input 契约"},
+		{"contract/before_create.go", "HookResult[BeforeCreatePatch]", "HookResult[OrderPaid]", "Patch 契约"},
+		{"app/hook/check_order.go", "contract.BeforeCreateResult", "contract.OrderPaid", "HookResult"},
+		{"app/event/grant_points.go", "contract.OrderPaid", "contract.BeforeCreateInput", "Payload 契约"},
+		{"app/event/grant_points.go", "contract.OrderPaid", "string", "公开类型"},
+		{"app/event/monitor.go", "events.Envelope", "string", "events.Envelope"},
+		{"manifest/event_listeners.go", `Event: "order.paid"`, `Event: "order.paid", Version:"v2"`, "契约版本"},
+		{"manifest/hook_listeners.go", "shop:before.create", "shop:before.missing", "未声明"},
+	} {
+		original := readScaffoldFile(t, root, test.path)
+		writeScaffoldFile(t, root, test.path, strings.Replace(original, test.before, test.after, 1))
+		if _, err := manifest.GenerateGo(opts); err == nil || !strings.Contains(err.Error(), test.message) {
+			t.Fatalf("%s 改为 %s 后应提示 %s，实际错误 %v", test.path, test.after, test.message, err)
+		}
+		writeScaffoldFile(t, root, test.path, original)
+	}
+	body := readScaffoldFile(t, root, "manifest/event_listeners.go")
+	writeScaffoldFile(t, root, "manifest/event_listeners.go", strings.Replace(body, `Event: "coupon:coupon.used"`, `Event: "coupon:coupon.used", Version:"v2"`, 1))
+	result, err := manifest.GenerateGo(opts)
+	if err != nil || !strings.Contains(string(result.Content), `Payload.Version = "v2"`) {
+		t.Fatalf("跨插件监听的公开契约应使用指定版本 %v", err)
+	}
+}
+
+func TestGenerateSiteDirectivesOncePerProvider(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeScaffoldFile(t, root, "manifest/directives.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/site"
+var Directives=[]site.DirectiveDeclaration{
+{Name:"orders",Kind:site.DirectiveKindData,Provider:"shop",Version:"v1"},
+{Name:"items",Kind:site.DirectiveKindData,Provider:"shop",Version:"v1",Method:"ReadItems"},
+}`)
+	src := readScaffoldFile(t, root, "manifest/manifest.go")
+	writeScaffoldFile(t, root, "manifest/manifest.go", strings.Replace(src, "return base,", "base.SiteDirectives=Directives\nreturn base,", 1))
+	writeScaffoldFile(t, root, "app/site/shop.go", `package site
+import "context"
+type Shop struct{}
+type Query struct{}
+func (Shop) Orders(ctx context.Context,req Query)([]string,error){return []string{},nil}
+func (*Shop) ReadItems(ctx context.Context)([]string,error){return nil,nil}`)
+	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(generated.Content), "site.template.data.resolve") != 1 || !strings.Contains(string(generated.Registry.Content), "ReadItems") {
+		t.Fatal("应为同一 Provider 汇总指令取数入口")
+	}
+}
+
+func TestScaffoldOnlyDeclaresSelectedLifecycleOperations(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop"), Operations: []string{"migrate", "install", "deactivate"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertPathNotExists(t, root, "bootstrap/rollback.go")
+	assertPathNotExists(t, root, "bootstrap/uninstall.go")
+	assertPathNotExists(t, root, "bootstrap/activate.go")
+	value := plugin.Manifest{Code: "shop", Lifecycle: plugin.LifecycleManifest{Operations: []plugin.LifecyclePhase{plugin.PhaseMigrate, plugin.PhaseInstall, plugin.PhaseDeactivate}}}
+	if err := manifest.ValidateOperations(root, value); err != nil {
+		t.Fatal(err)
+	}
+	writeScaffoldFile(t, root, "bootstrap/install.go", "package bootstrap\nfunc (Instance) Install() error{return nil}")
+	if err := manifest.ValidateOperations(root, value); err == nil || !strings.Contains(err.Error(), "install") {
+		t.Fatalf("无效生命周期签名 %v", err)
+	}
+}

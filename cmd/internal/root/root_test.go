@@ -33,7 +33,7 @@ func TestRootCommandIdentityAndSurface(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"artifact", "auth", "build", "builder", "checksum", "dev", "doctor",
-		"local", "manifest", "package", "plugin", "restart", "signature", "theme", "watch",
+		"local", "make:cap", "make:event", "make:event-listener", "make:hook", "make:hook-listener", "make:job", "make:schedule", "manifest", "package", "plugin", "restart", "signature", "theme", "watch",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("root commands = %v, want %v", got, want)

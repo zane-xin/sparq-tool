@@ -291,7 +291,15 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 		return fmt.Errorf("创建源码包临时目录失败: %w", err)
 	}
 	defer os.RemoveAll(temporary)
-	packed, err := sourcepack.Create(sourcepack.Options{SourceDir: sourceDir, OutputDir: temporary})
+	var calls []byte
+	if regularFile(filepath.Join(sourceDir, "go.mod")) {
+		item.Metadata.Version = state.TargetVersion
+		calls, err = buildpipeline.CallReport(sourceDir, item)
+		if err != nil {
+			return err
+		}
+	}
+	packed, err := sourcepack.Create(sourcepack.Options{SourceDir: sourceDir, OutputDir: temporary, Calls: calls})
 	if err != nil {
 		return err
 	}
@@ -710,7 +718,7 @@ func resolvePluginPublishState(command *cobra.Command, sourceDir, endpoint, prof
 
 func applyPublishVersion(command *cobra.Command, sourceDir, originalVersion, targetVersion string) error {
 	manifestPath := filepath.Join(sourceDir, manifest.DefaultFileName)
-	item, err := manifest.Read(manifestPath)
+	item, err := manifest.Load(manifestPath)
 	if err != nil {
 		return fmt.Errorf("读取发布版本失败: %w", err)
 	}
@@ -733,6 +741,12 @@ func applyPublishVersion(command *cobra.Command, sourceDir, originalVersion, tar
 	}
 	if err := invalidatePublishManifest(sourceDir); err != nil {
 		return err
+	}
+	if !regularFile(filepath.Join(sourceDir, "go.mod")) {
+		if !item.HasFrontend() {
+			return fmt.Errorf("纯前端插件缺少 %s", manifest.FrontendFileName)
+		}
+		return nil
 	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
 	if err != nil {

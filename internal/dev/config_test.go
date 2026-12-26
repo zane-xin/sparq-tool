@@ -30,7 +30,6 @@ app:
   timeout: 20s
 plugin:
   id: cms
-  component: backend
   manifest: plugin.yaml
   endpoint: http://127.0.0.1:19091
   command: go run ./cmd/cms
@@ -59,7 +58,7 @@ frontend:
 	if config.App.Endpoint != "http://127.0.0.1:8080" || config.App.Timeout != "20s" || config.App.DevSecret == "" {
 		t.Fatalf("unexpected app config: %#v", config)
 	}
-	if config.Plugin.Command != "go run ./cmd/cms" || config.Plugin.Secret == "" || config.Plugin.Component != "backend" {
+	if config.Plugin.Command != "go run ./cmd/cms" || config.Plugin.Secret == "" {
 		t.Fatalf("unexpected plugin config: %#v", config)
 	}
 	if config.Plugin.Env["PLUGIN_LOG_LEVEL"] != "debug" {
@@ -143,7 +142,7 @@ func TestNewPlanResolvesPathsAndDefaults(t *testing.T) {
 		App:     AppConfig{Endpoint: "http://127.0.0.1:19090"},
 		Plugin: PluginConfig{
 			ID: "cms", Endpoint: "http://127.0.0.1:19091", Command: "go run ./cmd/cms",
-			CWD: "plugin", Component: "backend", Manifest: "plugin/plugin.yaml", Secret: "0123456789abcdef0123456789abcdef",
+			CWD: "plugin", Manifest: "plugin/plugin.yaml", Secret: "0123456789abcdef0123456789abcdef",
 		},
 	}, Options{})
 	if plan.PluginCWD != filepath.Join(baseDir, "plugin") || plan.ManifestPath != filepath.Join(baseDir, "plugin", "plugin.yaml") {
@@ -152,9 +151,7 @@ func TestNewPlanResolvesPathsAndDefaults(t *testing.T) {
 	if plan.AppHealthPath != "/__readyz__" || plan.PluginHealthPath != "/healthz" {
 		t.Fatalf("unexpected health defaults: %+v", plan)
 	}
-	if plan.PluginComponent != "backend" {
-		t.Fatalf("plugin component = %q", plan.PluginComponent)
-	}
+
 }
 
 func TestPlanRequiresPluginSecret(t *testing.T) {
@@ -193,7 +190,7 @@ func TestPlanRejectsInvalidTimeoutAndRequiresManifest(t *testing.T) {
 func TestPluginAndFrontendEnvironment(t *testing.T) {
 	plan := Plan{
 		AppEndpoint: "http://127.0.0.1:19090", PluginID: "remote-echo",
-		PluginEndpoint: "http://127.0.0.1:19091", PluginComponent: "backend", PluginSecret: "secret",
+		PluginEndpoint: "http://127.0.0.1:19091", PluginSecret: "secret",
 		LifecycleSessionID: "session-1", LifecycleSourceDigest: "sha256:source",
 		PluginEnv:   map[string]string{"CUSTOM_PLUGIN_ENV": "value"},
 		FrontendEnv: map[string]string{"CUSTOM_FRONTEND_ENV": "value"},
@@ -203,7 +200,7 @@ func TestPluginAndFrontendEnvironment(t *testing.T) {
 		"SPARQ_REMOTE_ECHO_APP_URL=http://127.0.0.1:19090",
 		"SPARQ_REMOTE_ECHO_BASE_URL=http://127.0.0.1:19091",
 		"SPARQ_REMOTE_ECHO_ADDR=127.0.0.1:19091",
-		"SPARQ_REMOTE_ECHO_COMPONENT_ID=backend",
+
 		"SPARQ_DEV_LIFECYCLE_SESSION_ID=session-1",
 		"SPARQ_DEV_LIFECYCLE_SOURCE_DIGEST=sha256:source",
 		"CUSTOM_PLUGIN_ENV=value",
@@ -544,9 +541,6 @@ metadata:
   version: 1.0.0
 sparq:
   protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [http]
 `, pluginID, pluginID)
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -585,6 +579,12 @@ import "github.com/zane-xin/sparq-protocol/plugin"
 func Compose(base plugin.Manifest) (plugin.Manifest, error) { return base, nil }
 `
 	if err := os.WriteFile(filepath.Join(manifestDir, "manifest.go"), []byte(compose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "frontend"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "frontend", "manifest.json"), []byte(`{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	return path

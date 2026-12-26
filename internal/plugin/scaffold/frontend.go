@@ -65,6 +65,15 @@ func initFrontend(options frontendOptions) (string, error) {
 		Name: options.name,
 	}
 	files := map[string]string{
+		"manifest.json": `{
+    "frontend": {
+        "host_api": "v1",
+        "runtime_profile": "admin-v1"
+    },
+    "entries": [],
+    "capabilities": []
+}
+`,
 		"package.json":                       frontendPackageTemplate,
 		"tsconfig.json":                      frontendTSConfigTemplate,
 		"vite.config.ts":                     frontendViteConfigTemplate,

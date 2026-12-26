@@ -21,7 +21,6 @@ import (
 type LifecycleSessionRequest struct {
 	Actor          string `json:"actor"`
 	Plugin         string `json:"plugin"`
-	Component      string `json:"component"`
 	SourceDigest   string `json:"source_digest"`
 	ManifestDigest string `json:"manifest_digest"`
 	// 空数组表示插件明确没有可选生命周期阶段，不能省略为旧客户端语义。
@@ -32,7 +31,6 @@ type LifecycleSessionRequest struct {
 type LifecycleSession struct {
 	SessionID      string   `json:"session_id"`
 	Plugin         string   `json:"plugin"`
-	Component      string   `json:"component"`
 	SourceDigest   string   `json:"source_digest"`
 	ManifestDigest string   `json:"manifest_digest"`
 	Perms          []string `json:"perms"`
@@ -44,7 +42,6 @@ type LifecycleTestRequest struct {
 	OperationID    string `json:"operation_id"`
 	IdempotencyKey string `json:"idempotency_key"`
 	Plugin         string `json:"plugin"`
-	Component      string `json:"component"`
 	Phase          string `json:"phase"`
 	SourceDigest   string `json:"source_digest"`
 	ManifestDigest string `json:"manifest_digest"`

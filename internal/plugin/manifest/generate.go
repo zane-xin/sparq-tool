@@ -14,8 +14,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/zane-xin/sparq-protocol/plugin"
 )
 
 const (
@@ -38,8 +36,10 @@ type GoGenerateOptions struct {
 
 // GoGenerateResult 保存确定性的生成内容和输出位置。
 type GoGenerateResult struct {
-	Output  string
-	Content []byte
+	Output    string
+	Content   []byte
+	Registry  *GoGenerateResult
+	Providers []GoGenerateResult
 }
 
 // GenerateGo 将已校验的 Manifest 源文件集合转成插件根包唯一的 Manifest 实现。
@@ -64,14 +64,9 @@ func GenerateGo(options GoGenerateOptions) (GoGenerateResult, error) {
 	if err != nil {
 		return GoGenerateResult{}, err
 	}
-	var entryArtifact *plugin.FrontendEntryArtifact
-	if RequiresFrontendEntryArtifact(protocolManifest) {
-		entryArtifact, err = readFrontendEntryArtifact(filepath.Dir(manifestPath))
-		if err != nil {
-			return GoGenerateResult{}, err
-		}
+	if err := MergeFrontendEntryArtifact(&protocolManifest, manifestPath); err != nil {
+		return GoGenerateResult{}, err
 	}
-	frontendRootDiscovered := isRegularFile(filepath.Join(filepath.Dir(manifestPath), "frontend", "src", "frontend.ts"))
 	if options.RequireFrontendArtifacts && protocolManifest.Frontend != nil && artifacts == nil {
 		return GoGenerateResult{}, fmt.Errorf("trusted frontend root 未找到 frontend/artifact.json，请先完成前端构建")
 	}
@@ -85,141 +80,44 @@ func GenerateGo(options GoGenerateOptions) (GoGenerateResult, error) {
 	if !token.IsIdentifier(packageName) {
 		return GoGenerateResult{}, fmt.Errorf("插件 Go package 名称无效: %q", packageName)
 	}
-	payload, err := json.Marshal(protocolManifest, json.Deterministic(true))
-	if err != nil {
-		return GoGenerateResult{}, fmt.Errorf("编码插件 %s protocol manifest: %w", item.Metadata.Code, err)
-	}
-	manifestImport := ""
-	composeSource := "\treturn value\n"
-	generatedModuleSource := ""
 	module, enabled, err := resolveManifestModule(filepath.Dir(manifestPath))
 	if err != nil {
 		return GoGenerateResult{}, err
 	}
-	if enabled {
-		manifestImport = fmt.Sprintf("\tpluginmanifest %q\n", module)
-		composeSource = `	composed, err := pluginmanifest.Compose(value)
+	if !enabled {
+		return GoGenerateResult{}, fmt.Errorf("Go 插件缺少 manifest/Compose: %s", manifestPath)
+	}
+	var afterCompose strings.Builder
+	registry, err := generateRegistry(filepath.Dir(manifestPath), strings.TrimSuffix(module, "/manifest"), &protocolManifest, &afterCompose)
 	if err != nil {
-		panic("compose generated plugin manifest: " + err.Error())
+		return GoGenerateResult{}, fmt.Errorf("生成插件 %s 的绑定失败: %w", item.Metadata.Code, err)
 	}
-	return composed
-`
-	}
-	if frontendRootDiscovered {
-		generatedModuleSource = `
-func applyGeneratedFrontendRoot(value *plugin.Manifest) {
-	if value.Frontend != nil {
-		return
-	}
-	componentID := plugin.DefaultComponentID
-	for _, component := range value.Components {
-		if component.Kind == plugin.ComponentKindFrontend {
-			componentID = component.ID
-			break
-		}
-	}
-	value.Frontend = &plugin.FrontendManifest{Component: componentID, HostAPI: plugin.FrontendHostAPIV1, RuntimeProfile: plugin.FrontendRuntimeProfileAdminV1}
-}
-`
-		if enabled {
-			composeSource = strings.Replace(composeSource, "\treturn composed\n", "\tapplyGeneratedFrontendRoot(&composed)\n\treturn composed\n", 1)
-		} else {
-			composeSource = strings.Replace(composeSource, "\treturn value\n", "\tapplyGeneratedFrontendRoot(&value)\n\treturn value\n", 1)
-		}
-	}
-	artifactSource := ""
-	if artifacts != nil {
-		artifactPayload, marshalErr := json.Marshal(artifacts, json.Deterministic(true))
-		if marshalErr != nil {
-			return GoGenerateResult{}, fmt.Errorf("编码插件 %s frontend artifact: %w", item.Metadata.Code, marshalErr)
-		}
-		artifactSource = fmt.Sprintf(`
-const frontendArtifactJSON = %s
-
-type generatedFrontendArtifact struct {
-	Icons map[string]string `+"`json:\"icons,omitempty\"`"+`
-	Version string                       `+"`json:\"version\"`"+`
-	Entry   string                       `+"`json:\"entry\"`"+`
-	Styles  []string                     `+"`json:\"styles,omitempty\"`"+`
-	Files   map[string]string            `+"`json:\"files\"`"+`
-}
-
-func applyFrontendArtifacts(value *plugin.Manifest) {
-	var artifact generatedFrontendArtifact
-	if err := json.Unmarshal([]byte(frontendArtifactJSON), &artifact); err != nil {
-		panic("decode generated frontend artifact: " + err.Error())
-	}
-	if value.Frontend == nil {
-		return
-	}
-	value.Frontend.Artifact = &plugin.FrontendArtifact{Version: artifact.Version, Entry: artifact.Entry, Icons: artifact.Icons, Styles: artifact.Styles, Files: artifact.Files}
-}
-`, strconv.Quote(string(artifactPayload)))
-		if enabled {
-			composeSource = strings.Replace(composeSource, "\treturn composed\n", "\tapplyFrontendArtifacts(&composed)\n\treturn composed\n", 1)
-		} else {
-			composeSource = strings.Replace(composeSource, "\treturn value\n", "\tapplyFrontendArtifacts(&value)\n\treturn value\n", 1)
-		}
-	}
-	if entryArtifact != nil {
-		entryPayload, marshalErr := json.Marshal(entryArtifact, json.Deterministic(true))
-		if marshalErr != nil {
-			return GoGenerateResult{}, fmt.Errorf("编码插件 %s frontend entry artifact: %w", item.Metadata.Code, marshalErr)
-		}
-		artifactSource += fmt.Sprintf(`
-const frontendEntryArtifactJSON = %s
-
-func applyFrontendEntryArtifact(value *plugin.Manifest) {
-	var artifact plugin.FrontendEntryArtifact
-	if err := json.Unmarshal([]byte(frontendEntryArtifactJSON), &artifact); err != nil {
-		panic("decode generated frontend entry artifact: " + err.Error())
-	}
-	candidates := make([]int, 0, 1)
-	for index, entry := range value.Entries {
-		if entry.LoadMode == plugin.EntryLoadModeRemote || entry.Component == "" {
-			continue
-		}
-		component, exists := value.Component(entry.Component)
-		if exists && component.Kind == plugin.ComponentKindFrontend {
-			candidates = append(candidates, index)
-		}
-	}
-	if len(candidates) == 0 {
-		return
-	}
-	if len(candidates) > 1 {
-		panic("frontend entry artifact requires exactly one shared local entry")
-	}
-	value.Entries[candidates[0]].Artifact = &artifact
-}
-`, strconv.Quote(string(entryPayload)))
-		if enabled {
-			composeSource = strings.Replace(composeSource, "\treturn composed\n", "\tapplyFrontendEntryArtifact(&composed)\n\treturn composed\n", 1)
-		} else {
-			composeSource = strings.Replace(composeSource, "\treturn value\n", "\tapplyFrontendEntryArtifact(&value)\n\treturn value\n", 1)
-		}
+	payload, err := json.Marshal(protocolManifest, json.Deterministic(true))
+	if err != nil {
+		return GoGenerateResult{}, fmt.Errorf("编码插件 %s protocol manifest: %w", item.Metadata.Code, err)
 	}
 	source := fmt.Sprintf(`// Code generated by sparq-tool manifest generate. DO NOT EDIT.
 package %s
 
 import (
-	"encoding/json/v2"
-
-	"github.com/zane-xin/sparq-protocol/plugin"
-%s
+ "encoding/json/v2"
+ "github.com/zane-xin/sparq-protocol/plugin"
+ pluginmanifest %q
 )
 
 const pluginManifestJSON = %s
-%s
 
-// Manifest 返回由插件 Manifest 源文件集合生成的完整协议清单。
+// Manifest 为每次组合创建独立的基础清单。前端声明及资源在 Compose 前注入，允许菜单引用入口。
 func Manifest() plugin.Manifest {
-	var value plugin.Manifest
-	if err := json.Unmarshal([]byte(pluginManifestJSON), &value); err != nil {
-		panic("decode generated plugin manifest: " + err.Error())
-	}
-%s}
-`, packageName, manifestImport, strconv.Quote(string(payload)), generatedModuleSource+artifactSource, composeSource)
+ var value plugin.Manifest
+ if err := json.Unmarshal([]byte(pluginManifestJSON), &value); err != nil {
+    panic("解析生成的插件清单失败: " + err.Error())
+ }
+ composed,err:=pluginmanifest.Compose(value)
+ if err!=nil {panic("组合插件清单失败: "+err.Error())}
+ %sreturn composed
+}
+`, packageName, module, strconv.Quote(string(payload)), afterCompose.String())
 	content, err := format.Source([]byte(source))
 	if err != nil {
 		return GoGenerateResult{}, fmt.Errorf("格式化插件 %s manifest 生成文件: %w", item.Metadata.Code, err)
@@ -230,7 +128,7 @@ func Manifest() plugin.Manifest {
 	} else if !filepath.IsAbs(output) {
 		output = filepath.Join(filepath.Dir(manifestPath), output)
 	}
-	return GoGenerateResult{Output: filepath.Clean(output), Content: content}, nil
+	return GoGenerateResult{Output: filepath.Clean(output), Content: content, Registry: registry}, nil
 }
 
 // ResolveManifestDir 供清单生成和前端扩展共用，避免读写不同的清单。
@@ -252,6 +150,9 @@ func ResolveManifestDir(pluginDir string) (string, error) {
 			return "", fmt.Errorf("插件 %s 同时包含 manifest 和 app/manifest，请只保留一份清单", pluginDir)
 		}
 		selected = relative
+	}
+	if selected == appManifestModuleDirName {
+		return "", fmt.Errorf("插件 %s 请将 app/manifest 移至 manifest/", pluginDir)
 	}
 	return selected, nil
 }
@@ -329,26 +230,67 @@ func readGoModulePath(goModPath string) (string, error) {
 	return "", fmt.Errorf("插件 go.mod 缺少 module 声明: %s", goModPath)
 }
 
-// WriteGo 写入 Manifest 生成结果。
+// WriteGo 先核对全部写入目标归属。生成路径冲突或被手写文件占用时，所有已有文件均保持不变。
 func WriteGo(result GoGenerateResult) error {
-	if result.Output == "" {
-		return fmt.Errorf("Manifest 生成文件路径不能为空")
+	files := []GoGenerateResult{result}
+	seen := map[string]bool{}
+	var changed []GoGenerateResult
+	for i := 0; i < len(files); i++ {
+		file := files[i]
+		if file.Registry != nil {
+			files = append(files, *file.Registry)
+		}
+		files = append(files, file.Providers...)
+		path := filepath.Clean(file.Output)
+		if file.Output == "" || seen[path] {
+			return fmt.Errorf("清单生成路径为空或重复: %s", path)
+		}
+		seen[path] = true
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			changed = append(changed, file)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("生成目标必须是普通文件: %s", path)
+		}
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.HasPrefix(current, []byte("// Code generated by sparq-tool manifest generate. DO NOT EDIT.")) {
+			return fmt.Errorf("文件 %s 不属于 Tool，保留已有内容", path)
+		}
+		if !bytes.Equal(current, file.Content) {
+			changed = append(changed, file)
+		}
 	}
-	current, err := os.ReadFile(result.Output)
-	if err == nil && bytes.Equal(current, result.Content) {
-		return nil
+	for _, file := range changed {
+		if err := os.MkdirAll(filepath.Dir(file.Output), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file.Output, file.Content, 0644); err != nil {
+			return err
+		}
 	}
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(result.Output), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(result.Output, result.Content, 0o644)
+	return nil
 }
 
 // CheckGo 确认现有生成文件与 Manifest 主清单及其引用文件完全一致。
 func CheckGo(result GoGenerateResult) error {
+	for _, provider := range result.Providers {
+		if err := CheckGo(provider); err != nil {
+			return err
+		}
+	}
+	if result.Registry != nil {
+		if err := CheckGo(*result.Registry); err != nil {
+			return err
+		}
+	}
 	current, err := os.ReadFile(result.Output)
 	if err != nil {
 		if os.IsNotExist(err) {

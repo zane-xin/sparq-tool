@@ -183,13 +183,15 @@ func printPlan(writer io.Writer, plan dev.Plan) {
 	fmt.Fprintf(writer, "宿主地址: %s\n", fallback(plan.AppEndpoint, "未配置"))
 	fmt.Fprintf(writer, "宿主健康检查: %s\n", plan.AppHealthPath)
 	fmt.Fprintf(writer, "插件 ID: %s\n", fallback(plan.PluginID, "未配置"))
-	fmt.Fprintf(writer, "插件组件: %s\n", fallback(plan.PluginComponent, "从完整 Manifest 自动选择"))
-	fmt.Fprintf(writer, "插件地址: %s\n", fallback(plan.PluginEndpoint, "未配置"))
-	fmt.Fprintf(writer, "插件健康检查: %s\n", plan.PluginHealthPath)
+	if plan.PluginCommand != "" {
+		fmt.Fprintf(writer, "插件地址: %s\n", fallback(plan.PluginEndpoint, "未配置"))
+		fmt.Fprintf(writer, "插件健康检查: %s\n", plan.PluginHealthPath)
+		fmt.Fprintf(writer, "插件后端命令: %s\n", plan.PluginCommand)
+	}
 	if plan.AppCommand != "" {
 		fmt.Fprintf(writer, "宿主命令: %s\n", plan.AppCommand)
 	}
-	fmt.Fprintf(writer, "插件后端命令: %s\n", plan.PluginCommand)
+
 	if plan.ReloadEnabled {
 		fmt.Fprintf(writer, "插件热更新构建命令: %s\n", plan.ReloadBuild)
 		fmt.Fprintf(writer, "插件热更新监听目录: %s\n", strings.Join(plan.ReloadPaths, ", "))
@@ -202,7 +204,9 @@ func printPlan(writer io.Writer, plan dev.Plan) {
 			fmt.Fprintf(writer, "插件前端根就绪检查: %s\n", fallback(plan.FrontendHealthPath, "/"))
 		}
 	}
-	if plan.ReloadEnabled {
+	if plan.PluginCommand == "" {
+		fmt.Fprintln(writer, "启动顺序: 宿主 -> 开发态 token -> 前端覆盖登记 -> 插件前端")
+	} else if plan.ReloadEnabled {
 		fmt.Fprintln(writer, "启动顺序: 宿主 -> 插件构建检查 -> 开发生命周期 session -> 插件后端 -> 开发态 token -> 前端覆盖登记 -> 插件前端")
 	} else {
 		fmt.Fprintln(writer, "启动顺序: 宿主 -> 开发生命周期 session -> 插件后端 -> 开发态 token -> 前端覆盖登记 -> 插件前端")

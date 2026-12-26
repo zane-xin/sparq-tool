@@ -32,7 +32,7 @@ func TestBuildPlatformsBuildsEachRequestedTarget(t *testing.T) {
 		t.Fatalf("results = %+v", results)
 	}
 	joined := strings.Join(calls, "\n")
-	for _, expected := range []string{"GOOS=linux,GOARCH=amd64,CGO_ENABLED=0,GOWORK=off", "GOOS=windows,GOARCH=arm64,CGO_ENABLED=0,GOWORK=off"} {
+	for _, expected := range []string{"GOOS=linux,GOARCH=amd64,CGO_ENABLED=0", "GOOS=windows,GOARCH=arm64,CGO_ENABLED=0"} {
 		if !strings.Contains(joined, expected) {
 			t.Fatalf("calls missing %q:\n%s", expected, joined)
 		}

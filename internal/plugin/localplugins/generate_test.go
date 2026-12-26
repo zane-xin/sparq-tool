@@ -8,264 +8,100 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
-func TestGenerateIncludesLocalPlugins(t *testing.T) {
-	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use (\n\t./plugins/cms\n\t./sparq-app\n)\n")
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "plugin.yaml"), `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 0.1.0
-  description: 内容管理
-  docs: https://docs.example.com/cms
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported:
-      - local
-  entries:
-    - name: admin
-      title: CMS Admin
-      type: page
-      sandbox: iframe
-    - name: summary
-      title: CMS Summary
-      type: component
-      sandbox: iframe
-      load_mode: local
-  capabilities:
-    - code: cms.summary
-      kind: dashboard-widget
-      title: CMS Summary
-      entry: summary
-      required_perms:
-        - cms.summary.view
-  contributions:
-    version: 2
-    features:
-      - code: cms.summary
-        name: CMS summary
-        description: Read CMS summary metrics
-        module: cms
-        resource: summary
-        perms:
-          - action: view
-            name: View CMS summary
-            usage_role: entry
-            data_scope_policy: not_applicable
-    menus:
-      - code: cms.articles
-        type: page
-        title: CMS Articles
-        icon: document
-        sort: 20
-        visible: true
-        enabled: true
-        entry_code: admin
-        entry_payload:
-          route: /articles
-        feature_code: cms.summary
-        entry_perm_action: view
+func createIndexedPlugin(t *testing.T, root, name string, mode plugin.RuntimeKind) string {
+	t.Helper()
+	dir := filepath.Join(root, name)
+	writeLocalPluginFile(t, filepath.Join(dir, "plugin.yaml"), "apiVersion: sparq.io/v1\nkind: Plugin\nmetadata: {id: "+name+", code: "+name+", name: Demo, version: 0.1.0}\nsparq: {protocol: '>=0.1.0 <0.2.0'}\n")
+	writeLocalPluginFile(t, filepath.Join(dir, "go.mod"), "module example.com/"+name+"\n")
+	writeLocalPluginFile(t, filepath.Join(dir, "bootstrap.go"), "package demo\n")
+	writeLocalPluginFile(t, filepath.Join(dir, "manifest", "manifest.go"), `package manifest
+ import _ "embed"
+ import _ "example.com/shared"
+ //go:embed resource.json
+ var data []byte
+ func Compose(a int)(int,error){panic("local list/sync 不能执行 Go")}
 `)
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "bootstrap.go"), "package cms\n")
-	generateLocalPluginManifest(t, filepath.Join(root, "plugins", "cms", "plugin.yaml"))
-	result, err := Generate(GenerateOptions{Root: root})
-	if err != nil {
-		t.Fatalf("Generate failed: %v", err)
-	}
-	if len(result.Entries) != 1 {
-		t.Fatalf("entry count = %d, want 1", len(result.Entries))
-	}
-	content := string(result.Content)
-	if !strings.Contains(content, `cmsplugin "example.com/cms"`) {
-		t.Fatalf("generated content missing import: %s", content)
-	}
-	for _, expected := range []string{
-		`var sparqPluginPackages = []plugin.PluginPackage{`, `mustPluginPackage(`, `cmsplugin.Manifest()`, `Register: cmsplugin.Register`,
-	} {
-		if !strings.Contains(content, expected) {
-			t.Fatalf("generated content missing %q: %s", expected, content)
-		}
-	}
-	if strings.Contains(content, "ManifestSnapshot") || strings.Contains(content, "RegisterRuntime") || strings.Contains(content, "plugin.Scope") ||
-		strings.Contains(content, "RealmCode") || strings.Contains(content, "ApplicationCode") {
-		t.Fatalf("generated entry contains runtime or HostBinding assembly: %s", content)
-	}
-	formatted, err := format.Source(result.Content)
-	if err != nil {
-		t.Fatalf("generated content is invalid Go: %v", err)
-	}
-	if !bytes.Equal(formatted, result.Content) {
-		t.Fatal("generated content is not gofmt stable")
-	}
-}
-
-func TestGenerateSkipsHTTPOnlyPlugins(t *testing.T) {
-	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use ./plugins/cms\n")
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "plugin.yaml"), `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: cms
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported:
-      - http
-`)
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
-	result, err := Generate(GenerateOptions{Root: root})
-	if err != nil {
-		t.Fatalf("Generate failed: %v", err)
-	}
-	if len(result.Entries) != 0 {
-		t.Fatalf("entry count = %d, want 0", len(result.Entries))
-	}
-	if !strings.Contains(string(result.Content), "var sparqPluginPackages = []plugin.PluginPackage{}") {
-		t.Fatalf("unexpected empty generated content: %s", result.Content)
-	}
-}
-
-func TestGenerateSelectsGoLocalComponentFromMixedPackage(t *testing.T) {
-	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use ./plugins/mixed\n")
-	manifestPath := filepath.Join(root, "plugins", "mixed", "plugin.yaml")
-	writeLocalPluginFile(t, manifestPath, `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: mixed
-  code: mixed
-  name: Mixed
-  version: 1.0.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-spec:
-  components:
-    - id: api
-      kind: backend
-      language: go
-      runtime: [local, http]
-    - id: jobs
-      kind: worker
-      language: lua
-      runtime: [local]
-    - id: admin
-      kind: frontend
-      language: typescript
-`)
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "mixed", "go.mod"), "module example.com/mixed\n")
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "mixed", "bootstrap.go"), "package mixed\n")
-	generateLocalPluginManifest(t, manifestPath)
-	result, err := Generate(GenerateOptions{Root: root})
-	if err != nil {
+	writeLocalPluginFile(t, filepath.Join(dir, "manifest", "resource.json"), "{}")
+	generateLocalPluginManifest(t, filepath.Join(dir, "plugin.yaml"))
+	if err := SaveIndex(dir, mode); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Entries) != 1 || result.Entries[0].ComponentID != "api" {
-		t.Fatalf("entries = %#v", result.Entries)
-	}
-	content := string(result.Content)
-	for _, expected := range []string{
-		`var sparqPluginPackages = []plugin.PluginPackage{`,
-		`mustPluginPackage(`,
-		`mixedplugin.Manifest()`,
-		`plugin.PluginComponent{`,
-		`ID:       "api"`,
-		`Register: mixedplugin.Register`,
-	} {
-		if !strings.Contains(content, expected) {
-			t.Fatalf("generated content missing %q: %s", expected, content)
-		}
-	}
-	if strings.Contains(content, `ComponentID: "api"`) {
-		t.Fatalf("explicit component was generated through a legacy component wrapper: %s", content)
-	}
+	return dir
 }
 
-func TestGenerateRejectsStalePluginManifest(t *testing.T) {
+func TestLocalIndexAndGeneratedAssembly(t *testing.T) {
+	t.Setenv("GOWORK", "")
 	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use ./plugins/cms\n")
-	manifestPath := filepath.Join(root, "plugins", "cms", "plugin.yaml")
-	writeLocalPluginFile(t, manifestPath, `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
-`)
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "bootstrap.go"), "package cms\n")
-	writeLocalPluginFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
-	generateLocalPluginManifest(t, manifestPath)
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, bytes.ReplaceAll(data, []byte("0.1.0"), []byte("0.2.0")), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Generate(GenerateOptions{Root: root}); err == nil || !strings.Contains(err.Error(), "manifest_gen.go") {
-		t.Fatalf("Generate error = %v, want stale manifest error", err)
-	}
-}
-
-func TestGenerateUsesCommandPackageOutputByDefault(t *testing.T) {
-	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use ./sparq-app\n")
-	result, err := Generate(GenerateOptions{Root: root})
-	if err != nil {
-		t.Fatalf("Generate failed: %v", err)
-	}
-	want := filepath.Join(root, "sparq-app", "cmd", "sparq", "plugins_gen.go")
-	if result.Output != want {
-		t.Fatalf("Output = %q, want %q", result.Output, want)
-	}
-}
-
-func TestDiscoverReadsPluginsFromGoWorkUse(t *testing.T) {
-	root := t.TempDir()
-	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use (\n\t./modules/cms\n\t./modules/plain\n)\n")
-	writeLocalPluginFile(t, filepath.Join(root, "modules", "cms", "plugin.yaml"), `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-spec:
-  runtime:
-    supported: [local]
-`)
-	writeLocalPluginFile(t, filepath.Join(root, "modules", "cms", "bootstrap.go"), "package cms\n")
-	writeLocalPluginFile(t, filepath.Join(root, "modules", "cms", "go.mod"), "module example.com/cms\n")
-	writeLocalPluginFile(t, filepath.Join(root, "modules", "plain", "go.mod"), "module example.com/plain\n")
-
+	writeLocalPluginFile(t, filepath.Join(root, "go.work"), "use (\n ./forum\n ./echo\n ./cms\n ./shared\n)\n")
+	writeLocalPluginFile(t, filepath.Join(root, "shared", "go.mod"), "module example.com/shared\n")
+	shared := filepath.Join(root, "shared", "contract.go")
+	writeLocalPluginFile(t, shared, "package shared\n")
+	createIndexedPlugin(t, root, "forum", plugin.RuntimeLocal)
+	createIndexedPlugin(t, root, "echo", plugin.RuntimeRemote)
+	cms := createIndexedPlugin(t, root, "cms", plugin.RuntimeBoth)
 	entries, err := Discover(DiscoverOptions{Root: root})
+	if err != nil || len(entries) != 2 || entries[0].Code != "cms" || entries[1].Code != "forum" {
+		t.Fatalf("发现结果 %v %v", entries, err)
+	}
+	result, err := Generate(GenerateOptions{Root: root})
 	if err != nil {
-		t.Fatalf("Discover failed: %v", err)
+		t.Fatal(err)
 	}
-	if len(entries) != 1 {
-		t.Fatalf("entry count = %d, want 1", len(entries))
+	if !strings.Contains(string(result.Content), "cmsplugin.Register") || strings.Contains(string(result.Content), "echo") || strings.Contains(string(result.Content), "Component") {
+		t.Fatal(string(result.Content))
 	}
-	if entries[0].Code != "cms" || entries[0].Path != "modules/cms" {
-		t.Fatalf("entry = %#v", entries[0])
+	if formatted, err := format.Source(result.Content); err != nil || !bytes.Equal(formatted, result.Content) {
+		t.Fatalf("生成代码格式不稳定 %v", err)
+	}
+	if err := Write(result); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(cms, "manifest", "resource.json"), filepath.Join(cms, "manifest", "manifest.go"), filepath.Join(cms, "plugin.yaml"), shared, filepath.Join(root, "go.work")} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeLocalPluginFile(t, path, string(data)+"\n")
+		if _, err := Discover(DiscoverOptions{Root: root}); err == nil || !strings.Contains(err.Error(), "st manifest generate") {
+			t.Fatalf("修改 %s 后应拒绝过期索引: %v", path, err)
+		}
+		if _, err := Generate(GenerateOptions{Root: root}); err == nil {
+			t.Fatalf("修改 %s 后应拒绝同步", path)
+		}
+		writeLocalPluginFile(t, path, string(data))
+	}
+	if err := os.Remove(filepath.Join(cms, indexPath)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Generate(GenerateOptions{Root: root}); err == nil || !strings.Contains(err.Error(), "cms") {
+		t.Fatalf("缺少索引应定位插件 %v", err)
+	}
+	original, err := os.ReadFile(result.Output)
+	if err != nil || !bytes.Equal(original, result.Content) {
+		t.Fatalf("过期索引覆盖了原有装配 %v", err)
+	}
+}
+
+func TestExplicitWorkFileTracksSharedModule(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, ".cache", "examples.work")
+	t.Setenv("GOWORK", work)
+	writeLocalPluginFile(t, work, "use (\n ../forum\n ../shared\n)\n")
+	writeLocalPluginFile(t, filepath.Join(root, "shared", "go.mod"), "module example.com/shared\n")
+	shared := filepath.Join(root, "shared", "contract.go")
+	writeLocalPluginFile(t, shared, "package shared\n")
+	createIndexedPlugin(t, root, "forum", plugin.RuntimeLocal)
+	result, err := Generate(GenerateOptions{Root: root})
+	if err != nil || len(result.Entries) != 1 || result.Entries[0].Code != "forum" {
+		t.Fatalf("未按 GOWORK 装配论坛插件 %v %v", result.Entries, err)
+	}
+	writeLocalPluginFile(t, shared, "package shared\nconst Version = 2\n")
+	if _, err := Discover(DiscoverOptions{Root: root}); err == nil || !strings.Contains(err.Error(), "st manifest generate") {
+		t.Fatalf("共享模块变更后应拒绝使用过期索引 %v", err)
 	}
 }
 

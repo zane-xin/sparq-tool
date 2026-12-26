@@ -30,17 +30,16 @@ type AppConfig struct {
 
 // PluginConfig 描述插件后端开发配置。
 type PluginConfig struct {
-	ID        string            `yaml:"id"`
-	Component string            `yaml:"component"`
-	Manifest  string            `yaml:"manifest"`
-	Endpoint  string            `yaml:"endpoint"`
-	Command   string            `yaml:"command"`
-	CWD       string            `yaml:"cwd"`
-	Health    string            `yaml:"health"`
-	Secret    string            `yaml:"secret"`
-	Env       map[string]string `yaml:"env"`
-	Timeout   string            `yaml:"timeout"`
-	Reload    ReloadConfig      `yaml:"reload"`
+	ID       string            `yaml:"id"`
+	Manifest string            `yaml:"manifest"`
+	Endpoint string            `yaml:"endpoint"`
+	Command  string            `yaml:"command"`
+	CWD      string            `yaml:"cwd"`
+	Health   string            `yaml:"health"`
+	Secret   string            `yaml:"secret"`
+	Env      map[string]string `yaml:"env"`
+	Timeout  string            `yaml:"timeout"`
+	Reload   ReloadConfig      `yaml:"reload"`
 }
 
 // ReloadConfig 描述插件后端在开发会话中的文件监听和构建检查策略。

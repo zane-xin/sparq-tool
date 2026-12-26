@@ -14,16 +14,13 @@ var sparqPluginPackages = []plugin.PluginPackage{
 	{{- range .Entries }}
 	mustPluginPackage(
 		{{ .ImportAlias }}.Manifest(),
-		plugin.PluginComponent{
-			ID: {{ quote .ComponentID }},
-			Register: {{ .ImportAlias }}.Register,
-		},
+		{{ .ImportAlias }}.Register,
 	),
 	{{- end }}
 }
 
-func mustPluginPackage(manifest plugin.Manifest, components ...plugin.PluginComponent) plugin.PluginPackage {
-	pluginPackage, err := plugin.NewPluginPackage(manifest, components...)
+func mustPluginPackage(manifest plugin.Manifest, register plugin.RegisterFunc) plugin.PluginPackage {
+	pluginPackage, err := plugin.NewPluginPackage(manifest, register)
 	if err != nil {
 		panic(err)
 	}

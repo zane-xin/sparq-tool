@@ -10,6 +10,8 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
@@ -25,6 +27,7 @@ type PluginOptions struct {
 	Module     string
 	Runtimes   []string
 	Components []string
+	Operations []string
 }
 
 type pluginOptions struct {
@@ -34,6 +37,7 @@ type pluginOptions struct {
 	module     string
 	runtimes   []string
 	components []string
+	operations []string
 }
 
 type pluginTemplateData struct {
@@ -43,6 +47,8 @@ type pluginTemplateData struct {
 	PackageName string
 	EnvPrefix   string
 	Runtimes    []string
+	Operations  []string
+	HasGo       bool
 	HasLocal    bool
 	HasHTTP     bool
 	HasFrontend bool
@@ -56,7 +62,7 @@ func Plugin(options PluginOptions) (string, error) {
 		dir:        strings.TrimSpace(options.Dir),
 		module:     strings.TrimSpace(options.Module),
 		runtimes:   append([]string(nil), options.Runtimes...),
-		components: append([]string(nil), options.Components...),
+		components: append([]string(nil), options.Components...), operations: options.Operations,
 	})
 }
 
@@ -75,8 +81,9 @@ func initPlugin(options pluginOptions) (string, error) {
 	if err := validateComponents(components); err != nil {
 		return "", err
 	}
-	if !supportsComponent(components, "go") {
-		return "", fmt.Errorf("当前初始化器要求包含 go 组件，纯前端和 Lua 插件需等待对应 Loader 接入")
+	hasGo := supportsComponent(components, "go")
+	if !hasGo && (len(options.runtimes) != 0 || options.module != "") {
+		return "", fmt.Errorf("纯前端插件不接受 --module 或 --runtime")
 	}
 
 	target, err := pluginTarget(options.dir)
@@ -89,8 +96,8 @@ func initPlugin(options pluginOptions) (string, error) {
 		return "", fmt.Errorf("检查插件目标目录失败: %w", err)
 	}
 	runtimes := options.runtimes
-	if len(runtimes) == 0 {
-		runtimes = []string{"local", "http"}
+	if hasGo && len(runtimes) == 0 {
+		runtimes = []string{"local", "remote"}
 	}
 	if err := validateRuntimes(runtimes); err != nil {
 		return "", err
@@ -110,9 +117,26 @@ func initPlugin(options pluginOptions) (string, error) {
 		PackageName: packageName(name),
 		EnvPrefix:   envPrefix(name),
 		Runtimes:    runtimes,
+		HasGo:       hasGo,
 		HasLocal:    supportsRuntime(runtimes, "local"),
-		HasHTTP:     supportsRuntime(runtimes, "http"),
+		HasHTTP:     supportsRuntime(runtimes, "remote"),
 		HasFrontend: supportsComponent(components, "frontend"),
+	}
+	seen := map[string]bool{}
+	for _, phase := range options.operations {
+		if !hasGo {
+			return "", fmt.Errorf("纯前端插件不接受 --operations")
+		}
+		switch plugin.LifecyclePhase(phase) {
+		case plugin.PhaseMigrate, plugin.PhaseInstall, plugin.PhaseActivate, plugin.PhaseDeactivate, plugin.PhaseUninstall, plugin.PhaseRollback:
+		default:
+			return "", fmt.Errorf("不支持的生命周期阶段 %q", phase)
+		}
+		if seen[phase] {
+			return "", fmt.Errorf("重复选择生命周期阶段 %q", phase)
+		}
+		seen[phase] = true
+		data.Operations = append(data.Operations, manifest.MethodName(phase))
 	}
 	files := pluginFiles(data)
 	if err := validatePluginTargets(target, files, data.HasFrontend); err != nil {
@@ -120,7 +144,7 @@ func initPlugin(options pluginOptions) (string, error) {
 	}
 	for relative, body := range files {
 		path := filepath.Join(target, relative)
-		if relative == DevExampleFileName {
+		if relative == DevExampleFileName && data.HasGo {
 			err = writeStaticFile(path, body)
 		} else {
 			err = writeTemplate(path, body, data)
@@ -128,6 +152,14 @@ func initPlugin(options pluginOptions) (string, error) {
 		if err != nil {
 			return "", err
 		}
+	}
+	if data.HasFrontend {
+		if _, err := initFrontend(frontendOptions{name: name, dir: filepath.Join(target, "frontend")}); err != nil {
+			return "", err
+		}
+	}
+	if !hasGo {
+		return target, nil
 	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{
 		ManifestPath: filepath.Join(target, manifest.DefaultFileName),
@@ -139,10 +171,15 @@ func initPlugin(options pluginOptions) (string, error) {
 	if err := manifest.WriteGo(generated); err != nil {
 		return "", err
 	}
-	if data.HasFrontend {
-		if _, err := initFrontend(frontendOptions{name: name, dir: filepath.Join(target, "frontend")}); err != nil {
-			return "", err
-		}
+	// 新模板由 Tool 写入，首次索引可以直接使用已知运行方式，无需在初始化时下载依赖。
+	mode := plugin.RuntimeBoth
+	if !data.HasHTTP {
+		mode = plugin.RuntimeLocal
+	} else if !data.HasLocal {
+		mode = plugin.RuntimeRemote
+	}
+	if err := localplugins.SaveIndex(target, mode); err != nil {
+		return "", err
 	}
 	return target, nil
 }
@@ -163,8 +200,15 @@ func pluginTarget(configured string) (string, error) {
 }
 
 func pluginFiles(data pluginTemplateData) map[string]string {
+	if !data.HasGo {
+		return map[string]string{
+			"plugin.yaml": pluginYAMLTemplate, ".sparqignore": sourceIgnoreTemplate,
+			"README.md": readmeTemplate, "sparq.build.yaml": frontendBuildConfigTemplate, DevExampleFileName: frontendDevExample,
+		}
+	}
 	files := map[string]string{
 		"plugin.yaml":  pluginYAMLTemplate,
+		".gitignore":   "/.cache/sparq/\n/release/\n/frontend/node_modules/\n/frontend/dist/\n",
 		".sparqignore": sourceIgnoreTemplate,
 		"go.mod":       goModTemplate,
 		"README.md":    readmeTemplate,
@@ -172,6 +216,14 @@ func pluginFiles(data pluginTemplateData) map[string]string {
 		filepath.Join("bootstrap", "register.go"): registerTemplate,
 		filepath.Join("bootstrap", "instance.go"): instanceTemplate,
 		filepath.Join("manifest", "manifest.go"):  manifestModuleTemplate,
+	}
+	for _, method := range data.Operations {
+		files[filepath.Join("bootstrap", strings.ToLower(method)+".go")] = fmt.Sprintf(`package bootstrap
+import "context"
+
+// %s 在宿主选择该阶段时执行。失败后宿主可能重试，业务写入应能重复执行。
+func (Instance) %s(ctx context.Context) error { return nil }
+`, method, method)
 	}
 	if data.HasHTTP {
 		files[filepath.Join("cmd", data.Name, "main.go")] = remoteMainTemplate
@@ -226,7 +278,7 @@ func supportsComponent(components []string, target string) bool {
 func validateRuntimes(runtimes []string) error {
 	seen := make(map[string]bool, len(runtimes))
 	for _, runtime := range runtimes {
-		if runtime != "local" && runtime != "http" {
+		if runtime != "local" && runtime != "remote" {
 			return fmt.Errorf("不支持的运行时 %q", runtime)
 		}
 		if seen[runtime] {
@@ -258,26 +310,12 @@ func ParseRuntimes(value string) ([]string, error) {
 		value = "both"
 	}
 	if value == "both" {
-		return []string{"local", "http"}, nil
+		return []string{"local", "remote"}, nil
 	}
-	seen := map[string]bool{}
-	output := []string{}
-	for _, item := range strings.Split(value, ",") {
-		item = strings.TrimSpace(item)
-		switch item {
-		case "local", "http":
-			if !seen[item] {
-				seen[item] = true
-				output = append(output, item)
-			}
-		default:
-			return nil, fmt.Errorf("不支持的运行时 %q", item)
-		}
+	if value == "local" || value == "remote" {
+		return []string{value}, nil
 	}
-	if len(output) == 0 {
-		return nil, fmt.Errorf("至少需要声明一个运行时")
-	}
-	return output, nil
+	return nil, fmt.Errorf("不支持的运行方式 %q，可选 local、remote 或 both", value)
 }
 
 // ParseComponents 解析初始化时需要生成的组件集合。
@@ -299,9 +337,6 @@ func ParseComponents(value string) ([]string, error) {
 		default:
 			return nil, fmt.Errorf("不支持的初始化组件 %q，当前只支持 go 和 frontend", item)
 		}
-	}
-	if !seen["go"] {
-		return nil, fmt.Errorf("当前初始化器要求 --with 包含 go")
 	}
 	return components, nil
 }
