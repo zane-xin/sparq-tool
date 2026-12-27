@@ -177,15 +177,15 @@ func matchIgnoreSegments(pattern, candidate []string) bool {
 
 func requiredSourcePaths(referencedFiles []string) map[string]struct{} {
 	required := map[string]struct{}{
-		manifest.DefaultFileName:          {},
-		manifest.DefaultGeneratedFileName: {},
-		"bootstrap/registry_gen.go":       {},
-		"frontend/src/frontend.ts":        {},
-		"frontend/package.json":           {},
-		"go.mod":                          {},
-		"go.sum":                          {},
-		"sparq.build.yaml":                {},
-		ignoreFileName:                    {},
+		manifest.DefaultFileName:    {},
+		"bootstrap.go":              {},
+		"bootstrap/registry_gen.go": {},
+		"frontend/src/frontend.ts":  {},
+		"frontend/package.json":     {},
+		"go.mod":                    {},
+		"go.sum":                    {},
+		"sparq.build.yaml":          {},
+		ignoreFileName:              {},
 	}
 	for _, relative := range referencedFiles {
 		required[filepath.ToSlash(filepath.Clean(relative))] = struct{}{}

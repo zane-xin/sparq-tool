@@ -230,7 +230,7 @@ func newTestWorkspace(t *testing.T, windows bool) string {
 	writeBundleTestFile(t, appDir, "runtime/public/admin/assets/old.js", "stale", 0o644)
 	writeBundleTestFile(t, appDir, "runtime/public/admin/plugin-assets/cms/index.js", "runtime", 0o644)
 	writeBundleTestFile(t, appDir, "release/bin/public/assets/site.css", "body{}", 0o644)
-	for _, local := range []string{"public/assets/local.css", "config/app.dev.yaml", "config/app.install.yaml", "storage/installed", "themes/demo/theme.json", "plugins/demo/plugin.yaml"} {
+	for _, local := range []string{"public/assets/local.css", "config/app.dev.yaml", "config/app.install.yaml", "storage/installed", "themes/demo/theme.json", "plugins/demo/plugin.json"} {
 		writeBundleTestFile(t, appDir, "runtime/"+local, "local only", 0600)
 	}
 	writeBundleTestFile(t, appDir, "release/bin/public/admin/index.html", "admin", 0o644)

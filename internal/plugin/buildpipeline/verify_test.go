@@ -14,11 +14,7 @@ import (
 
 func TestFrontendOnlyBuildVerifiesCurrentSourceAndBundle(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "plugin.yaml", `apiVersion: sparq.io/v1
-kind: Plugin
-metadata: {id: editor, code: editor, name: Editor, version: 0.1.0}
-sparq: {protocol: ">=0.1.0 <0.2.0"}
-`)
+	writeFile(t, root, "plugin.json", `{"code":"editor","name":"Editor","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"}}`)
 	writeFile(t, root, "frontend/package.json", `{"version":"0.1.0","packageManager":"pnpm@10.0.0"}`)
 	writeFile(t, root, "frontend/src/frontend.ts", "export default {}")
 	writeFile(t, root, "frontend/manifest.json", `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"},"entries":[{"name":"editor","title":"Editor","type":"component","sandbox":"trusted"}],"capabilities":[{"kind":"field-editor","entry":"editor","title":"Editor","code":"demo.editor"}]}`)
@@ -43,7 +39,7 @@ sparq: {protocol: ">=0.1.0 <0.2.0"}
 		t.Fatal(err)
 	}
 	var value plugin.Manifest
-	if err := json.Unmarshal(body, &value); err != nil || value.Runtime != "" || len(value.Capabilities) != 1 || value.Capabilities[0].Code != "demo.editor" {
+	if err := json.Unmarshal(body, &value); err != nil || value.Code != "editor" || value.ID != value.Code || value.Runtime != "" || len(value.Capabilities) != 1 || value.Capabilities[0].Code != "demo.editor" {
 		t.Fatalf("前端声明 %v %v", value, err)
 	}
 	if err := VerifyBuild(root, body, value, "", result.FrontendPath); err != nil {
@@ -97,7 +93,7 @@ func call(){
 }`)
 	writeFile(t, root, "app/orders/other_test.go", `package orders
 func test(){sdk.Call(ctx,client,"unused.test",req)}`)
-	item, err := manifest.Load(filepath.Join(root, "plugin.yaml"))
+	item, err := manifest.Load(filepath.Join(root, "plugin.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 )
 
 func TestCheckManifestWarnsWhenMissing(t *testing.T) {
-	check := checkManifest(filepath.Join(t.TempDir(), "plugin.yaml"))
+	check := checkManifest(filepath.Join(t.TempDir(), "plugin.json"))
 	if check.Status != StatusWarn {
 		t.Fatalf("status = %s, want %s", check.Status, StatusWarn)
 	}

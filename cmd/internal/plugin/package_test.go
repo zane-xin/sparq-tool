@@ -18,7 +18,7 @@ import (
 
 func TestPackageCommandCreatesPluginPackage(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 	writePackageTestFile(t, filepath.Join(root, "release", "manifest.json"), `{"id":"demo","code":"demo","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"},"runtime":"local"}`)
 	recordPackageBuild(t, root, nil)
 	var output bytes.Buffer
@@ -39,7 +39,7 @@ func TestPackageCommandCreatesPluginPackage(t *testing.T) {
 
 func TestPackageCommandUsesValidatedBuiltManifest(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "0.1.0",
 		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
@@ -76,7 +76,7 @@ func TestPackageCommandUsesValidatedBuiltManifest(t *testing.T) {
 
 func TestPackageCommandAutomaticallyUsesReleaseManifest(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 	built := protocolplugin.Manifest{
 		ID: "demo", Code: "demo", Name: "Demo", Version: "0.1.0",
 		Protocol: protocol.Compatibility{Range: ">=0.1.0 <0.2.0"}, Runtime: protocolplugin.RuntimeLocal,
@@ -101,16 +101,7 @@ func TestPackageCommandAutomaticallyUsesReleaseManifest(t *testing.T) {
 
 func TestPackageCommandRejectsComposeWithoutReleaseManifest(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: demo
-  code: demo
-  name: Demo
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 	writePackageTestFile(t, filepath.Join(root, "go.mod"), "module example.com/demo\n\ngo 1.25\n")
 	writePackageTestFile(t, filepath.Join(root, "manifest", "manifest.go"), `package manifest
 
@@ -169,16 +160,7 @@ func writePackageTestFile(t *testing.T, path, body string) {
 	}
 }
 
-const packageTestManifest = `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: demo
-  code: demo
-  name: Demo
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`
+const packageTestManifest = `{"code":"demo","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"}}`
 
 func recordPackageBuild(t *testing.T, root string, binaries []buildpipeline.PlatformBinary) {
 	t.Helper()

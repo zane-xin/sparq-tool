@@ -119,8 +119,8 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 	if err != nil {
 		return fmt.Errorf("读取插件清单失败: %w", err)
 	}
-	if state.Code != "" && state.Code != item.Metadata.Code {
-		return fmt.Errorf("发布恢复状态属于插件 %q，当前插件为 %q", state.Code, item.Metadata.Code)
+	if state.Code != "" && state.Code != item.Code {
+		return fmt.Errorf("发布恢复状态属于插件 %q，当前插件为 %q", state.Code, item.Code)
 	}
 	versionDetail := state.TargetVersion
 	if resumed {
@@ -134,12 +134,12 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 	if err := progress.start(2, "远程发布预检"); err != nil {
 		return err
 	}
-	preflight, err := preflightApplicationPublish(command, client, session, profile, item.Metadata.Code, state, message)
+	preflight, err := preflightApplicationPublish(command, client, session, profile, item.Code, state, message)
 	if err != nil {
 		return err
 	}
 	if options.restart {
-		state, preflight, err = restartApplicationPublish(command, client, session, profile, sourceDir, state, preflight, item.Metadata.Code, message)
+		state, preflight, err = restartApplicationPublish(command, client, session, profile, sourceDir, state, preflight, item.Code, message)
 		if err != nil {
 			return err
 		}
@@ -189,7 +189,7 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 		}
 		state.SourceSHA256 = ""
 	}
-	state.Code = item.Metadata.Code
+	state.Code = item.Code
 	state.SourceFingerprint = fingerprint.SHA256
 	if err := publishstate.Save(state); err != nil {
 		return err
@@ -293,7 +293,7 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 	defer os.RemoveAll(temporary)
 	var calls []byte
 	if regularFile(filepath.Join(sourceDir, "go.mod")) {
-		item.Metadata.Version = state.TargetVersion
+		item.Version = state.TargetVersion
 		calls, err = buildpipeline.CallReport(sourceDir, item)
 		if err != nil {
 			return err
@@ -665,9 +665,9 @@ func preparePublishVersion(command *cobra.Command, sourceDir string, options pub
 	if err != nil {
 		return "", fmt.Errorf("读取发布版本失败: %w", err)
 	}
-	current, err := manifest.ParseVersion(item.Metadata.Version)
+	current, err := manifest.ParseVersion(item.Version)
 	if err != nil {
-		return "", fmt.Errorf("plugin.yaml metadata.version 无效: %w", err)
+		return "", fmt.Errorf("plugin.json version 无效: %w", err)
 	}
 	target, err := choosePublishVersion(command, current, options, isTerminal)
 	if err != nil {
@@ -684,9 +684,9 @@ func resolvePluginPublishState(command *cobra.Command, sourceDir, endpoint, prof
 	if err != nil {
 		return publishstate.State{}, false, fmt.Errorf("读取发布版本失败: %w", err)
 	}
-	current, err := manifest.ParseVersion(item.Metadata.Version)
+	current, err := manifest.ParseVersion(item.Version)
 	if err != nil {
-		return publishstate.State{}, false, fmt.Errorf("plugin.yaml metadata.version 无效: %w", err)
+		return publishstate.State{}, false, fmt.Errorf("plugin.json version 无效: %w", err)
 	}
 	state, found, err := publishstate.Load("plugin", endpoint, profile, sourceDir)
 	if err != nil {
@@ -694,7 +694,7 @@ func resolvePluginPublishState(command *cobra.Command, sourceDir, endpoint, prof
 	}
 	if found {
 		if current.String() != state.OriginalVersion && current.String() != state.TargetVersion {
-			return publishstate.State{}, false, fmt.Errorf("plugin.yaml 当前版本 %s 与发布恢复状态 %s -> %s 不一致", current, state.OriginalVersion, state.TargetVersion)
+			return publishstate.State{}, false, fmt.Errorf("plugin.json 当前版本 %s 与发布恢复状态 %s -> %s 不一致", current, state.OriginalVersion, state.TargetVersion)
 		}
 		return state, true, nil
 	}
@@ -722,16 +722,16 @@ func applyPublishVersion(command *cobra.Command, sourceDir, originalVersion, tar
 	if err != nil {
 		return fmt.Errorf("读取发布版本失败: %w", err)
 	}
-	current, err := manifest.ParseVersion(item.Metadata.Version)
+	current, err := manifest.ParseVersion(item.Version)
 	if err != nil {
-		return fmt.Errorf("plugin.yaml metadata.version 无效: %w", err)
+		return fmt.Errorf("plugin.json version 无效: %w", err)
 	}
 	target, err := manifest.ParseVersion(targetVersion)
 	if err != nil {
 		return fmt.Errorf("发布恢复状态目标版本无效: %w", err)
 	}
 	if current.String() != originalVersion && current.String() != target.String() {
-		return fmt.Errorf("plugin.yaml 当前版本 %s 与发布目标 %s 不一致", current, target)
+		return fmt.Errorf("plugin.json 当前版本 %s 与发布目标 %s 不一致", current, target)
 	}
 	changed := current.String() != target.String()
 	if changed {
@@ -750,15 +750,15 @@ func applyPublishVersion(command *cobra.Command, sourceDir, originalVersion, tar
 	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
 	if err != nil {
-		return fmt.Errorf("重新生成插件 Manifest 失败: %w", err)
+		return fmt.Errorf("重新生成插件注册绑定失败: %w", err)
 	}
 	if err := manifest.WriteGo(generated); err != nil {
-		return fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
+		return fmt.Errorf("写入插件注册绑定失败: %w", err)
 	}
 	if changed {
-		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：%s -> %s\n已更新 plugin.yaml 和 manifest_gen.go\n", originalVersion, target)
+		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：%s -> %s\n已更新 plugin.json\n", originalVersion, target)
 	} else {
-		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：保持 %s\n已重新生成 manifest_gen.go\n", target)
+		_, err = fmt.Fprintf(command.ErrOrStderr(), "发布版本：保持 %s\n", target)
 	}
 	return err
 }
@@ -876,7 +876,7 @@ func invalidatePublishManifest(sourceDir string) error {
 func publishAppNotFoundError(appCode string, endpoint string, profile string, err error) error {
 	return fmt.Errorf(`发布插件 %q 失败: 平台未找到 code 相同的应用
 请检查:
-  1. plugin.yaml 的 metadata.code 是否为 %q
+  1. plugin.json 的 code 是否为 %q
   2. 平台管理员是否已在 %s 的 Marketplace 登记该应用
   3. 当前认证 profile %q 是否指向预期平台
 服务端返回: %w`, appCode, appCode, endpoint, profile, err)

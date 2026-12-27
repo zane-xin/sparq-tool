@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -76,28 +77,26 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		return "", fmt.Errorf("检查插件构建配置失败: %w", buildConfigErr)
 	}
 
-	originalGenerated, generatedErr := os.ReadFile(filepath.Join(root, manifest.DefaultGeneratedFileName))
-	generatedExisted := generatedErr == nil
-	if generatedErr != nil && !os.IsNotExist(generatedErr) {
-		return "", fmt.Errorf("读取插件 Manifest 生成文件失败: %w", generatedErr)
+	bootstrapPath := filepath.Join(root, "bootstrap.go")
+	original, err := os.ReadFile(bootstrapPath)
+	if err != nil {
+		return "", fmt.Errorf("读取插件入口 %s 失败: %w", bootstrapPath, err)
+	}
+	updated, err := frontendBootstrap(bootstrapPath, original)
+	if err != nil {
+		return "", err
 	}
 
+	bootstrapChanged := false
 	rollback := func() {
-		generatedPath := filepath.Join(root, manifest.DefaultGeneratedFileName)
-		if generatedExisted {
-			_ = os.WriteFile(generatedPath, originalGenerated, 0o644)
-		} else {
-			_ = os.Remove(generatedPath)
+		if bootstrapChanged {
+			_ = os.WriteFile(bootstrapPath, original, 0o644)
 		}
 		if frontendExisted {
-			for relative := range map[string]struct{}{
-				"manifest.json": {}, "package.json": {}, "tsconfig.json": {}, "vite.config.ts": {}, "README.md": {}, "index.html": {},
-				filepath.Join("src", "App.vue"): {}, filepath.Join("src", "frontend.ts"): {},
-				filepath.Join("src", "main.ts"): {}, filepath.Join("src", "bootstrap.ts"): {},
-				filepath.Join("src", "style.scss"): {},
-			} {
+			for relative := range frontendFiles() {
 				_ = os.Remove(filepath.Join(frontendDir, relative))
 			}
+			_ = os.Remove(filepath.Join(frontendDir, "src"))
 		} else {
 			_ = os.RemoveAll(frontendDir)
 		}
@@ -107,7 +106,7 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 	}
 
 	mode, _ := localplugins.IndexedRuntime(root)
-	if _, err := initFrontend(frontendOptions{name: pluginManifest.Metadata.Code, dir: frontendDir}); err != nil {
+	if _, err := initFrontend(frontendOptions{name: pluginManifest.Code, dir: frontendDir}); err != nil {
 		rollback()
 		return "", err
 	}
@@ -117,14 +116,26 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 			return "", fmt.Errorf("写入插件构建配置失败: %w", err)
 		}
 	}
+	if !bytes.Equal(original, updated) {
+		current, err := os.ReadFile(bootstrapPath)
+		if err != nil || !bytes.Equal(current, original) {
+			rollback()
+			return "", fmt.Errorf("插件入口在生成期间发生变化: %s", bootstrapPath)
+		}
+		bootstrapChanged = true
+		if err := os.WriteFile(bootstrapPath, updated, 0o644); err != nil {
+			rollback()
+			return "", fmt.Errorf("更新插件入口 %s 失败: %w", bootstrapPath, err)
+		}
+	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, manifest.DefaultFileName)})
 	if err != nil {
 		rollback()
-		return "", fmt.Errorf("重新生成插件 Manifest 失败: %w", err)
+		return "", fmt.Errorf("重新生成插件绑定失败: %w", err)
 	}
 	if err := manifest.WriteGo(generated); err != nil {
 		rollback()
-		return "", fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
+		return "", fmt.Errorf("写入插件绑定失败: %w", err)
 	}
 	if mode != "" {
 		if err := localplugins.SaveIndex(root, mode); err != nil {
@@ -133,6 +144,35 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		}
 	}
 	return frontendDir, nil
+}
+
+// 只改脚手架中 declarations 的嵌入指令，保留插件作者的其他代码和格式。
+func frontendBootstrap(path string, src []byte) ([]byte, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, fmt.Errorf("解析插件入口 %s 失败: %w", path, err)
+	}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR || gen.Doc == nil || len(gen.Specs) != 1 {
+			continue
+		}
+		spec := gen.Specs[0].(*ast.ValueSpec)
+		if len(spec.Names) != 1 || spec.Names[0].Name != "declarations" {
+			continue
+		}
+		for _, comment := range gen.Doc.List {
+			switch comment.Text {
+			case "//go:embed plugin.json frontend/*.json":
+				return src, nil
+			case "//go:embed plugin.json":
+				offset := fset.Position(comment.End()).Offset
+				return bytes.Join([][]byte{src[:offset], []byte(" frontend/*.json"), src[offset:]}, nil), nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("%s 找不到 declarations 的 //go:embed plugin.json 指令，无法自动添加前端", path)
 }
 
 // 前端入口由基础清单统一注入，已有 Go 自定义声明必须先手工迁移，避免 Compose 覆盖。

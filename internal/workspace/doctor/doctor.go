@@ -102,7 +102,7 @@ func checkManifest(path string) Check {
 	if err != nil {
 		return Check{Name: "插件清单", Status: StatusFail, Detail: err.Error()}
 	}
-	return Check{Name: "插件清单", Status: StatusOK, Detail: item.Metadata.Code + " " + item.Metadata.Version}
+	return Check{Name: "插件清单", Status: StatusOK, Detail: item.Code + " " + item.Version}
 }
 
 // HasFailed 报告检查结果中是否存在失败项。

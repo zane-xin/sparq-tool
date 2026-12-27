@@ -1,15 +1,13 @@
 package manifest
 
 import (
-	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Version 是经过严格校验的 SemVer 版本号。
@@ -146,81 +144,32 @@ func (version Version) Bump(kind string) (Version, error) {
 	}
 }
 
-// UpdateVersion 原子更新 plugin.yaml 的 metadata.version，并保留 YAML 注释。
+// UpdateVersion 发布时只调整 plugin.json 的包版本，原子替换文件并保留原权限。
 func UpdateVersion(path string, target Version) (string, error) {
-	body, err := os.ReadFile(path)
+	item, err := Read(path)
 	if err != nil {
 		return "", fmt.Errorf("读取插件清单失败: %w", err)
 	}
-	var document yaml.Node
-	decoder := yaml.NewDecoder(bytes.NewReader(body))
-	if err := decoder.Decode(&document); err != nil {
-		return "", fmt.Errorf("解析 YAML 插件清单失败: %w", err)
-	}
-	if len(document.Content) != 1 {
-		return "", fmt.Errorf("解析 YAML 插件清单失败: 根节点必须是对象")
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return "", fmt.Errorf("解析 YAML 插件清单失败: 只能包含一个文档")
-		}
-		return "", fmt.Errorf("解析 YAML 插件清单失败: %w", err)
-	}
-	versionNode, err := mappingValue(document.Content[0], "metadata", "version")
+	current, err := ParseVersion(item.Version)
 	if err != nil {
-		return "", err
-	}
-	current, err := ParseVersion(versionNode.Value)
-	if err != nil {
-		return "", fmt.Errorf("plugin.yaml metadata.version 无效: %w", err)
+		return "", fmt.Errorf("plugin.json version 无效: %w", err)
 	}
 	if current.String() == target.String() {
 		return current.String(), nil
 	}
-	versionNode.Value = target.String()
-	versionNode.Tag = "!!str"
-	var encoded bytes.Buffer
-	encoder := yaml.NewEncoder(&encoded)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(&document); err != nil {
-		return "", fmt.Errorf("编码 YAML 插件清单失败: %w", err)
-	}
-	if err := encoder.Close(); err != nil {
-		return "", fmt.Errorf("编码 YAML 插件清单失败: %w", err)
+	item.Version = target.String()
+	encoded, err := json.Marshal(item.PackageMetadata, jsontext.WithIndent("  "))
+	if err != nil {
+		return "", fmt.Errorf("编码 JSON 插件清单失败: %w", err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("检查插件清单失败: %w", err)
 	}
-	if err := writeVersionAtomic(path, encoded.Bytes(), info.Mode().Perm()); err != nil {
+	if err := writeVersionAtomic(path, append(encoded, '\n'), info.Mode().Perm()); err != nil {
 		return "", fmt.Errorf("更新插件清单版本失败: %w", err)
 	}
 	return current.String(), nil
-}
-
-func mappingValue(node *yaml.Node, path ...string) (*yaml.Node, error) {
-	current := node
-	for index, key := range path {
-		if current.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("plugin.yaml %s 必须是对象", strings.Join(path[:index], "."))
-		}
-		var next *yaml.Node
-		for position := 0; position+1 < len(current.Content); position += 2 {
-			if current.Content[position].Value == key {
-				next = current.Content[position+1]
-				break
-			}
-		}
-		if next == nil {
-			return nil, fmt.Errorf("plugin.yaml 缺少 %s", strings.Join(path[:index+1], "."))
-		}
-		current = next
-	}
-	if current.Kind != yaml.ScalarNode {
-		return nil, fmt.Errorf("plugin.yaml %s 必须是字符串", strings.Join(path, "."))
-	}
-	return current, nil
 }
 
 func writeVersionAtomic(path string, body []byte, mode os.FileMode) error {

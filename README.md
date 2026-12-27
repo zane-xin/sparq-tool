@@ -132,7 +132,7 @@ cmd -> internal capabilities -> sparq-protocol / Go standard library
 | `theme publish/download`                            | 已接通  | 真实 Studio 打包和命令级自动化测试通过；待真实账号联调 | 首次发布先完整校验主题包，再按当前账户唯一开发者主体自动创建主题应用；后续发布复用该应用。审核通过后 Website 将同一审核快照登记为 `template_source` Artifact。 |
 | `theme install/update`                              | 已接通  | 自动化测试通过；待联调                    | 创建绑定宿主的 Install Grant，由 Sparq 下载、校验和安全解压；`--apply` 可安装后立即应用。       |
 | `theme apply/remove/rollback`                       | 已接通  | 宿主客户端自动化测试通过；待联调              | 应用已安装版本、卸载未启用版本，或恢复应用当前主题前的主题版本。                                  |
-| `manifest generate/validate`                         | 已完成  | 自动化测试通过                        | 支持生成、校验和 `--check`。                                                |
+| `manifest generate/validate`                         | 已完成  | 自动化测试通过                        | 校验插件声明，生成或检查 Go 绑定。                                                |
 | `checksum create/verify`                             | 已完成  | 自动化测试通过                        | 当前提供 SHA-256 清单生成与校验。                                              |
 | `signature keygen/sign/verify`                       | 已完成  | 自动化测试通过                        | 当前提供 Ed25519 文件签名能力。                                               |
 | `build app`                                          | 已完成  | 核心能力自动化测试通过                    | 按 `build.yaml` 统一构建配置声明的 app、updater、Admin 和应用前端；未配置的组件自动跳过。 |
@@ -183,20 +183,23 @@ st plugin add frontend --path shop
 Go 插件默认使用 `--runtime both`，支持 Local 和 Remote，也可单选 `local` 或 `remote`。默认声明 `Database: plugin.Required`，业务无需共享数据库时可删除该行。`--operations` 按需选择 `migrate`、`install`、`activate`、`deactivate`、`uninstall`、`rollback`，每个阶段在 `bootstrap/` 中单独实现。纯前端插件不填写运行方式和后端操作。
 
 ```text
-plugin.yaml                  # 插件身份、介绍、版本和协议兼容范围
+plugin.json                  # 插件身份、介绍、版本和协议兼容范围
 frontend/manifest.json       # 前端入口、宿主要求和前端能力
-go.mod                       # 以下文件仅 Go 插件使用
-bootstrap.go                 # 根包公开 PluginCode 和 Register
+go.mod                       # Go 插件的模块依赖
+bootstrap.go                 # 嵌入声明，根包公开 PluginCode、Manifest 和 Register
 bootstrap/register.go        # 实例依赖和服务装配
 bootstrap/instance.go        # 嵌入 plugin.BaseInstance，按需实现启停
-manifest/manifest.go         # Compose 组合运行方式、资源、能力和宿主贡献
-manifest_gen.go              # Tool 生成根包 Manifest()
-bootstrap/registry_gen.go    # Tool 生成本实例的注册代码
+manifest/manifest.go         # Compose 组合运行配置与各文件中的业务声明
+bootstrap/registry_gen.go    # Tool 生成清单组合适配和处理器绑定
 cmd/<code>/main.go           # 支持 Remote 时生成 Runner
 sparq.dev.example.yaml       # 联调配置模板
 ```
 
-在插件根目录使用 [make 命令](docs/commands.md) 添加能力、任务、计划、Hook、事件及监听器。修改声明或处理器签名后执行 `st manifest generate plugin.yaml`，CI 可用 `--check` 检查漂移。Local 和 Remote 使用同一份组合结果。Go 插件的公开业务契约放在 `contract/`，前端工程可在 `frontend/` 内独立安装依赖、开发和构建。
+所有插件在根目录用 `plugin.json` 声明 `code`、`name`、`version` 和 `protocol.range`，可选填写 `description`、`authors` 和 `docs_url`。Go 插件的 `Manifest()` 在 `bootstrap.go` 中维护，通过 `plugin.MustCompose` 将嵌入的 JSON 与 Go 业务声明组合。详见[完整插件清单](docs/plugin-composed-manifest-handoff.md)。
+
+业务声明按需分文件。对外能力、站点指令和公开事件分别放在 `manifest/caps.go`、`manifest/directive.go` 和 `manifest/event.go`。
+
+在插件根目录使用 [make 命令](docs/commands.md) 添加能力、任务、计划、Hook、事件及监听器。修改声明或处理器签名后执行 `st manifest generate plugin.json`，CI 可用 `--check` 检查漂移。Local 和 Remote 使用同一份组合结果。Go 插件的公开业务契约放在 `contract/`，前端工程可在 `frontend/` 内独立安装依赖、开发和构建。
 
 新建、生成、联调和构建会维护 Go 插件的开发索引。`st local list .` 和 `st local sync . --dry-run` 按工作区索引筛选支持 Local 的 Go 插件。索引缺失或已过期时，按提示重新生成。设置绝对路径 `GOWORK` 可选择其他工作区文件。
 
@@ -288,7 +291,7 @@ app:
 
 plugin:
   id: cms
-  manifest: plugins/sparq-plugins-cms/plugin.yaml
+  manifest: plugins/sparq-plugins-cms/plugin.json
   cwd: plugins/sparq-plugins-cms
   endpoint: http://127.0.0.1:19091
   health: /healthz
@@ -318,7 +321,7 @@ frontend:
     BROWSER: none
 ~~~
 
-`plugin.manifest` 省略时默认读取配置文件同目录下的 `plugin.yaml`。工具核对 `metadata.code` 与 `plugin.id`。Remote 联调需要至少 32 字节的 `plugin.secret`，宿主在 `dev.plugins.<plugin>` 中配置相同值。纯前端联调仅登记前端入口。申请开发会话和前端令牌时，`app.dev_secret` 必须与宿主至少 32 字节的 `dev.token_secret` 一致。生产环境禁止开启 `dev.enabled`。
+`plugin.manifest` 省略时默认读取配置文件同目录下的 `plugin.json`。工具核对 `code` 与 `plugin.id`。Remote 联调需要至少 32 字节的 `plugin.secret`，宿主在 `dev.plugins.<plugin>` 中配置相同值。纯前端联调仅登记前端入口。申请开发会话和前端令牌时，`app.dev_secret` 必须与宿主至少 32 字节的 `dev.token_secret` 一致。生产环境禁止开启 `dev.enabled`。
 
 可用 `--manifest`、`--app-command`、`--plugin-command` 和 `--frontend-command` 覆盖配置。前端会收到 `VITE_SPARQ_HOST`、`VITE_SPARQ_PLUGIN_ID` 和 `VITE_SPARQ_DEV_TOKEN`。Remote 进程收到 `SPARQ_APP_URL`、`SPARQ_PLUGIN_ID` 以及按插件编码生成的 `SPARQ_<PLUGIN>_*` 变量。
 
@@ -390,23 +393,13 @@ sparq-tool plugin publish [path] --bump patch
 sparq-tool plugin download <code>
 ```
 
-职责：
+`st plugin build --target all` 按需先构建前端。Go 插件会更新并检查注册绑定，再执行 Go 测试、按需构建 Remote Runner，并调用根包 `Manifest()` 导出完整清单。纯前端插件直接合并包信息、前端声明与产物。构建结果写入 `release/manifest.json` 和 `release/build.json`。Remote Runner 默认采用 `size` 优化，调试时可在 `sparq.build.yaml` 设置 `go.optimization: debug`。
 
-```text
-构建插件后端二进制
-构建插件前端资源
-拷贝 plugin.yaml 及其引用文件
-生成 release 目录
-生成 release.json
-生成 checksums.txt
-后续生成签名信息
-```
+`st plugin package` 核对本次源码、清单及构建产物的摘要。即使版本号相同，源码、Runner 或前端产物发生变化也需要重新构建。交付包包含 `plugin.json`、`manifest.json`、`release.json` 和 `checksums.txt`。Go 插件在构建时另生成调用审核记录 `release/calls.json`。发布时该文件随审核源码上传，仅供核对，不参与运行时装配或授权。
 
-`st plugin build --target all` 按插件实际内容构建前端和后端，生成 `release/manifest.json`。前端入口来自 `frontend/manifest.json`。Go 插件在构建时更新生成文件，调用根包 `Manifest()` 输出完整清单。Remote Runner 默认采用 `size` 优化，调试时可在 `sparq.build.yaml` 设置 `go.optimization: debug`。
+`plugin publish` 检查当前 Auth Profile 后让开发者选择保持版本、递增 Patch/Minor/Major 或输入自定义 SemVer，回车默认递增 Patch。脚本和 CI 需在 `--bump patch|minor|major` 与 `--version <semver>` 中选一个。目标版本先保存到 `$SPARQ_HOME/sparq-tool/publish-state/`。平台预检通过且版本变化时，工具才会原子更新 `plugin.json` 的 `version`。
 
-`st plugin package` 核对本次源码、清单及构建产物的摘要。即使版本号相同，源码、Runner 或前端产物发生变化也需要重新构建。交付包包含 `manifest.json`、`release.json` 和 `checksums.txt`。Go 插件另在 `release/calls.json` 生成调用审核记录。发布时该文件随审核源码上传，仅供核对，不参与运行时装配或授权。
-
-`plugin publish` 先检查当前 Auth Profile，再在终端中显示当前版本，并让开发者选择保持版本、递增 Patch/Minor/Major 或输入自定义 SemVer；回车默认递增 Patch。认证无效时不会修改版本或启动构建。目标版本先写入 `$SPARQ_HOME/sparq-tool/publish-state/`，再原子更新 `plugin.yaml`。Go 插件还会重新生成 `manifest_gen.go`。纯前端插件只生成一个 `frontend_bundle`；存在 Remote Runner 时，为六个平台生成同时包含前后端的 `managed_remote` 组合包。没有前端和 Remote Runner 的插件保留一个 `plugin_package` 兼容候选包。脚本和 CI 必须显式使用 `--bump patch|minor|major` 或 `--version <semver>`，两个参数互斥；需要沿用当前版本时将当前版本传给 `--version`。
+纯前端插件生成一个 `frontend_bundle`。Remote Runner 与前端一起交付时生成六个平台的 `managed_remote` 候选包。纯 Go Remote 插件目前会因缺少前端产物而无法发布。没有前端和 Remote Runner 的插件生成一个 `plugin_package` 兼容候选包。
 
 版本写入后，即使构建、打包或上传失败也不会自动回滚；再次对同一目录、endpoint 和 profile 执行命令会恢复原目标版本、查询服务器已有候选并补传缺失项，不会重复 bump。源码和候选全部上传后，CLI 调用 finalize 原子冻结清单；只有 finalize 成功才进入审核并删除本地恢复状态。命令不会创建 Git commit 或 tag。平台开发者主体上传的可交付候选包进入 `internal_review`，其他开发者主体返回 `rebuild_required`。
 
@@ -442,13 +435,14 @@ release/
 
 ```text
 .
-  plugin.yaml
+  plugin.json
   manifest.json
   release.json
   bin/
     cms
   frontend/
-    dist/
+    manifest.json    # 前端声明
+    frontend.mjs     # 前端构建产物
   checksums.txt
   signatures/        # 后续接入签名后生成
     release.ed25519

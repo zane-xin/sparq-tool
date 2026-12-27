@@ -63,11 +63,11 @@ func TestInitFrontendRejectsNonEmptyTarget(t *testing.T) {
 
 func TestInitFrontendRequiresMatchingPluginManifest(t *testing.T) {
 	root := t.TempDir()
-	if _, err := initFrontend(frontendOptions{name: "cms", dir: filepath.Join(root, "cms", "frontend")}); err == nil || !strings.Contains(err.Error(), "plugin.yaml") {
+	if _, err := initFrontend(frontendOptions{name: "cms", dir: filepath.Join(root, "cms", "frontend")}); err == nil || !strings.Contains(err.Error(), "plugin.json") {
 		t.Fatalf("expected missing plugin manifest error, got %v", err)
 	}
 	createTestPlugin(t, root, "cms", "seo")
-	if _, err := initFrontend(frontendOptions{name: "cms", dir: filepath.Join(root, "cms", "frontend")}); err == nil || !strings.Contains(err.Error(), `metadata.code 为 "seo"`) {
+	if _, err := initFrontend(frontendOptions{name: "cms", dir: filepath.Join(root, "cms", "frontend")}); err == nil || !strings.Contains(err.Error(), `code 为 "seo"`) {
 		t.Fatalf("expected plugin code mismatch error, got %v", err)
 	}
 }

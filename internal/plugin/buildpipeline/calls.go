@@ -41,7 +41,7 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 		Version string     `json:"version"`
 		Scope   string     `json:"scope"`
 		Calls   []callSite `json:"calls"`
-	}{Code: item.Metadata.Code, Version: item.Metadata.Version, Scope: "本插件非测试 Go 源文件中可识别的 Call、CallTarget、Invoke 和请求构造，含标准设置读取接口。外部依赖内部的封装调用需另行核对。"}
+	}{Code: item.Code, Version: item.Version, Scope: "本插件非测试 Go 源文件中可识别的 Call、CallTarget、Invoke 和请求构造，含标准设置读取接口。外部依赖内部的封装调用需另行核对。"}
 	set := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -156,7 +156,7 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("收集插件 %s 跨插件调用失败: %w", item.Metadata.Code, err)
+		return nil, fmt.Errorf("收集插件 %s 跨插件调用失败: %w", item.Code, err)
 	}
 	content, err := json.Marshal(report, json.Deterministic(true))
 	if err != nil {

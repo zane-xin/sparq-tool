@@ -3,7 +3,6 @@ package manifest
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -35,19 +34,9 @@ func TestParseVersionRejectsInvalidSemVer(t *testing.T) {
 	}
 }
 
-func TestUpdateVersionPreservesComments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "plugin.yaml")
-	body := `# 插件清单说明
-apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 1.2.3 # 当前发布版本
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`
+func TestUpdateVersionPreservesPackageMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin.json")
+	body := `{"code":"cms","name":"CMS","version":"1.2.3","authors":[{"name":"Sparq Team"}],"docs_url":"https://example.com/cms","protocol":{"range":">=0.1.0 <0.2.0"}}`
 	if err := os.WriteFile(path, []byte(body), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +51,14 @@ sparq:
 	if previous != "1.2.3" {
 		t.Fatalf("previous = %q", previous)
 	}
-	updated, err := os.ReadFile(path)
+	updated, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"# 插件清单说明", "version: 1.3.0-beta.1 # 当前发布版本"} {
-		if !strings.Contains(string(updated), expected) {
-			t.Fatalf("updated manifest missing %q:\n%s", expected, updated)
-		}
+	if updated.Version != target.String() || updated.Code != "cms" || updated.Name != "CMS" ||
+		updated.DocsURL != "https://example.com/cms" || len(updated.Authors) != 1 ||
+		updated.Authors[0].Name != "Sparq Team" || updated.Protocol.Range != ">=0.1.0 <0.2.0" {
+		t.Fatalf("版本更新后插件信息不匹配: %+v", updated)
 	}
 	info, err := os.Stat(path)
 	if err != nil {

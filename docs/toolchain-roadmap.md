@@ -28,7 +28,7 @@
 当前已经具备一批确定性能力：
 
 - `plugin init`
-- `manifest validate`
+- `manifest validate / generate`
 - `checksum create / verify`
 - `signature keygen / sign / verify`
 - `artifact download`
@@ -95,7 +95,7 @@ sparq-tool schema design ./plugins/sparq-plugins-cms --output schema/article.sch
 第一阶段输出范围应限定为：
 
 - Schema Resource JSON。
-- `plugin.yaml` 的 `schema_resources` 引用或对应片段。
+- Go 插件的 Schema Resource 贡献声明片段。
 - 前端规范化和后端 Schema 校验结果。
 
 不通过拖拽结果生成 Go Service、Repository、数据库迁移或 `ResourceExecutionPlan`。这些内容依赖业务领域规则、`migration_owner` 和 Runtime 边界，必须由插件开发者和 `sparq-schema` 相关实现维护。
@@ -112,20 +112,20 @@ sparq-tool schema design ./plugins/sparq-plugins-cms --output schema/article.sch
 
 目标是生成可校验、可发布、可安装的标准插件包。
 
-标准插件发布包采用 `package v1`，详细结构见 [插件发布包格式](plugin-package-format.md)。压缩包解开后根目录直接包含 `plugin.yaml`、`manifest.json`、`release.json`、`checksums.txt`、`bin/` 和 `frontend/` 构建产物，不再包一层插件目录。安装阶段先解压到 staging 目录，校验包内文件后再切换到目标插件目录。
+标准插件发布包采用 `package v1`，详细结构见 [插件发布包格式](plugin-package-format.md)。压缩包解开后根目录直接包含 `plugin.json`、`manifest.json`、`release.json`、`checksums.txt`、`bin/` 和 `frontend/` 构建产物，不再包一层插件目录。安装阶段先解压到 staging 目录，校验包内文件后再切换到目标插件目录。
 
 长期需要支持：
 
 - 构建 Go 插件后端。
 - 构建插件前端 `dist`。
-- 校验 `plugin.yaml`。
-- 在前端构建后重新生成 `manifest_gen.go`，并导出完整 `release/manifest.json`。当前已支持。
+- 校验 `plugin.json`。
+- 在前端构建后更新 Go 绑定，调用根包 `Manifest()` 并导出完整 `release/manifest.json`。纯前端插件直接从 JSON 组合清单。
 - 生成标准包结构。当前 `plugin package` 已生成无签名 `package v1`。
 - 生成 `release.json`。当前已支持。
 - 生成 `checksums.txt`。当前已支持包内清单。
 - 生成 `signatures/release.ed25519`。
 - 从 `frontend/dist` 读取并打包到 `frontend/`，排除 `.vite/`，不打包 `frontend/src`。
-- `plugin package` 优先消费完整构建 Manifest，Compose 插件缺失时拒绝打包。当前已支持。
+- `plugin package` 必须使用本次构建导出的完整清单，缺失时拒绝打包。
 - 支持 CI/CD 中的确定性构建。
 
 构建打包阶段不负责启动进程和注册插件 Instance。
@@ -249,13 +249,7 @@ frontend:
   url: http://127.0.0.1:5173
 ```
 
-当前 `plugin.yaml` 已支持：
-
-- runtime 支持模式。
-- capabilities 提供和依赖。
-- frontend entry。
-- Perm、Schema Resource、Menu contribution 及其单调版本。
-- 使用插件内 JSON 文件保存并由主清单引用 Schema Resource。
+插件包信息和协议兼容范围保存在 `plugin.json`。前端入口和前端能力来自 `frontend/manifest.json`，Go 运行方式、依赖、权限、菜单和 Schema Resource 等由 `manifest.Compose` 声明。具体分工见[完整插件清单](plugin-composed-manifest-handoff.md)。
 
 仍需逐步补充：
 

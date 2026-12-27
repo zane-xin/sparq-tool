@@ -22,11 +22,12 @@ internal/
   dev/                      插件开发配置、计划与联调会话
   plugin/
     localplugins/           本地源码插件 Bundle 生成
-    manifest/               Manifest 主清单解析、外部源文件合并、校验与生成
+    manifest/               读取 plugin.json 与前端声明，生成和校验 Go 绑定
+    buildpipeline/          构建插件并校验和导出完整协议清单
     scaffold/               插件和前端脚手架
   process/                  本地进程操作
   release/
-    build/                  app 和插件构建
+    build/                  app 构建
     packager/               插件主清单、引用文件与产物打包
   remote/
     builder/                远程构建服务客户端

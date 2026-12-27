@@ -14,9 +14,14 @@ import (
 	"time"
 )
 
+const (
+	demoSourceManifest = `{"code":"demo","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"}}`
+	cmsSourceManifest  = `{"code":"cms","name":"CMS","version":"1.2.3","protocol":{"range":">=0.1.0 <0.2.0"}}`
+)
+
 func TestPackagePluginCreatesPackageV1Archive(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "plugin.yaml"), "apiVersion: sparq.io/v1\n")
+	writeFile(t, filepath.Join(root, "plugin.json"), demoSourceManifest)
 	writeFile(t, filepath.Join(root, "README.md"), "# Demo\n")
 	writeFile(t, filepath.Join(root, "release", "bin", "demo"), "bin")
 	writeFile(t, filepath.Join(root, "schema", "demo.tag.schema.json"), "{}")
@@ -49,7 +54,7 @@ func TestPackagePluginCreatesPackageV1Archive(t *testing.T) {
 	contents := archiveContents(t, result.ArchivePath)
 	entries := sortedKeys(contents)
 	for _, want := range []string{
-		"plugin.yaml",
+		"plugin.json",
 		"manifest.json",
 		"release.json",
 		"checksums.txt",
@@ -64,6 +69,9 @@ func TestPackagePluginCreatesPackageV1Archive(t *testing.T) {
 	}
 	if slices.Contains(entries, "release/bin/demo") || slices.Contains(entries, "frontend/src/App.vue") || slices.Contains(entries, "frontend/.vite/manifest.json") {
 		t.Fatalf("archive entries contain source or old release path: %#v", entries)
+	}
+	if string(contents["plugin.json"]) != demoSourceManifest {
+		t.Fatalf("打包时修改了 plugin.json 的原始声明：%s", contents["plugin.json"])
 	}
 	if !strings.Contains(string(contents["manifest.json"]), `"code":"demo"`) {
 		t.Fatalf("manifest.json = %s", contents["manifest.json"])
@@ -100,11 +108,11 @@ func TestPackagePluginCreatesPackageV1Archive(t *testing.T) {
 		release.CreatedAt != "2026-08-02T00:00:00Z" {
 		t.Fatalf("release.json = %#v", release)
 	}
-	if strings.Join(release.SourceFiles, ",") != "plugin.yaml,schema/demo.tag.schema.json" {
+	if strings.Join(release.SourceFiles, ",") != "plugin.json,schema/demo.tag.schema.json" {
 		t.Fatalf("source_files = %#v", release.SourceFiles)
 	}
 	checksums := string(contents["checksums.txt"])
-	for _, want := range []string{"plugin.yaml", "manifest.json", "release.json", "schema/demo.tag.schema.json", "bin/" + binaryName("demo"), "frontend/assets/app.js"} {
+	for _, want := range []string{"plugin.json", "manifest.json", "release.json", "schema/demo.tag.schema.json", "bin/" + binaryName("demo"), "frontend/assets/app.js"} {
 		if !strings.Contains(checksums, "  "+want+"\n") {
 			t.Fatalf("checksums.txt = %s, want %s", checksums, want)
 		}
@@ -116,7 +124,7 @@ func TestPackagePluginCreatesPackageV1Archive(t *testing.T) {
 
 func TestPackagePluginCreatesManagedRemoteArchive(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "plugin.yaml"), "apiVersion: sparq.io/v1\n")
+	writeFile(t, filepath.Join(root, "plugin.json"), cmsSourceManifest)
 	backend := filepath.Join(root, "matrix", "linux", "amd64", "cms")
 	frontend := filepath.Join(root, "web-output")
 	writeFile(t, backend, "linux/amd64")
@@ -156,7 +164,7 @@ func TestPackagePluginCreatesManagedRemoteArchive(t *testing.T) {
 
 func TestPackagePluginRejectsManagedRemoteWithoutFrontend(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "plugin.yaml"), "apiVersion: sparq.io/v1\n")
+	writeFile(t, filepath.Join(root, "plugin.json"), cmsSourceManifest)
 	backend := filepath.Join(root, "cms")
 	writeFile(t, backend, "binary")
 	_, err := PackagePlugin(PluginPackageOptions{
@@ -170,7 +178,7 @@ func TestPackagePluginRejectsManagedRemoteWithoutFrontend(t *testing.T) {
 
 func TestPackagePluginRejectsReferencedFileOutsideSource(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "plugin.yaml"), "apiVersion: sparq.io/v1\n")
+	writeFile(t, filepath.Join(root, "plugin.json"), demoSourceManifest)
 	_, err := PackagePlugin(PluginPackageOptions{
 		SourceDir:       root,
 		OutputDir:       filepath.Join(root, "release"),
@@ -186,7 +194,7 @@ func TestPackagePluginRejectsReferencedFileOutsideSource(t *testing.T) {
 
 func TestPackagePluginIsDeterministicWithoutCreatedAt(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "plugin.yaml"), "apiVersion: sparq.io/v1\n")
+	writeFile(t, filepath.Join(root, "plugin.json"), demoSourceManifest)
 	writeFile(t, filepath.Join(root, "release", "bin", "demo"), "binary")
 	options := PluginPackageOptions{
 		SourceDir: root, OutputDir: filepath.Join(root, "release"), Code: "demo", Name: "Demo", Version: "0.1.0",

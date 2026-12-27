@@ -1,11 +1,13 @@
 package scaffold
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-tool/internal/dev"
 )
 
@@ -19,12 +21,12 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 		t.Fatalf("target = %q, want %q", got, target)
 	}
 	for _, relative := range []string{
-		"plugin.yaml",
+		"plugin.json",
 		".sparqignore",
 		"go.mod",
 		"README.md",
 		"bootstrap.go",
-		"manifest_gen.go",
+		"bootstrap/registry_gen.go",
 		filepath.Join("bootstrap", "register.go"),
 		filepath.Join("bootstrap", "instance.go"),
 		filepath.Join("manifest", "manifest.go"),
@@ -35,6 +37,8 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	}
 	for _, relative := range []string{
 		"internal",
+		"plugin.yaml",
+		"manifest_gen.go",
 		filepath.Join("app", "router"),
 		filepath.Join("app", "web"),
 		"plugins.dev.yaml",
@@ -44,24 +48,28 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 		assertPathNotExists(t, target, relative)
 	}
 
-	assertFileContains(t, target, "plugin.yaml", "code: notification-email")
+	item := readMetadata(t, target)
+	if item.Code != "notification-email" || item.Name != item.Code || item.Version != "0.1.0" || item.Protocol.Range != ">=0.1.0 <0.2.0" || len(item.Authors) != 0 {
+		t.Fatalf("插件基础清单不符合协议 %v", item)
+	}
 	assertFileContains(t, target, ".sparqignore", "coverage/")
-	assertFileContains(t, target, "plugin.yaml", "# authors 表示插件发布者或维护者")
-	assertFileExcludes(t, target, "plugin.yaml", "name: Sparq Team")
-	assertFileExcludes(t, target, "plugin.yaml", "spec:", "entries:", "capabilities:")
-	assertFileContains(t, target, "README.md", "`metadata.authors` 表示插件发布者或维护者")
+	assertFileContains(t, target, "README.md", "`authors` 表示插件发布者或维护者")
+	assertFileContains(t, target, "README.md", "manifest generate plugin.json --check")
 	assertFileExcludes(t, target, "README.md", ".hello", "GET /hello", "internal/register.go")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
 	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.15.1")
 	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
+	assertFileContains(t, target, "bootstrap.go", "//go:embed plugin.json\nvar declarations embed.FS")
+	assertFileContains(t, target, "bootstrap.go", "return plugin.MustCompose(declarations, bootstrap.ComposeManifest)")
 	assertFileContains(t, target, "bootstrap.go", "return bootstrap.Register(ctx, runtime, Manifest())")
 	assertFileContains(t, target, filepath.Join("bootstrap", "register.go"), "return Instance{}, nil")
 	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "plugin.BaseInstance")
 	assertFileContains(t, target, filepath.Join("bootstrap", "instance.go"), "type Instance struct")
 	assertFileContains(t, target, filepath.Join("manifest", "manifest.go"), "func Compose(base plugin.Manifest) (plugin.Manifest, error)")
 	assertFileExcludes(t, target, filepath.Join("manifest", "manifest.go"), "EntryManifest", "ProvideSpec", ".hello")
-	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "sparq.xin/sparq-plugins-notification-email/manifest"`)
-	assertFileContains(t, target, "manifest_gen.go", "pluginmanifest.Compose(value)")
+	assertFileContains(t, target, "bootstrap/registry_gen.go", `"sparq.xin/sparq-plugins-notification-email/manifest"`)
+	assertFileContains(t, target, "bootstrap/registry_gen.go", "func ComposeManifest(base plugin.Manifest) (plugin.Manifest, error)")
+	assertFileContains(t, target, "bootstrap/registry_gen.go", ".Compose(base)")
 	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "remoteplugin.NewRunner")
 	assertFileContains(t, target, filepath.Join("cmd", "notification-email", "main.go"), "OpenResources: platformplugin.OpenResources")
 	assertFileExcludes(t, target, DevExampleFileName, "component: backend")
@@ -91,7 +99,7 @@ func TestInitPluginExplicitCodeOverridesDirectoryName(t *testing.T) {
 	if _, err := initPlugin(pluginOptions{name: "catalog", dir: target}); err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
-	assertFileContains(t, target, "plugin.yaml", "code: catalog")
+	assertFileContains(t, target, "plugin.json", `"code": "catalog"`)
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-catalog")
 	assertFileContains(t, target, "manifest/manifest.go", "plugin.RuntimeBoth")
 	assertFileExists(t, target, filepath.Join("cmd", "catalog", "main.go"))
@@ -100,13 +108,16 @@ func TestInitPluginExplicitCodeOverridesDirectoryName(t *testing.T) {
 func TestInitPluginUsesExplicitMetadataAndModule(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "cms")
 	if _, err := initPlugin(pluginOptions{
-		name: "cms", title: `内容 "CMS"`, dir: target, module: "example.com/acme/cms",
+		name: "cms", title: `内容 "CMS" {{ .Name }}`, dir: target, module: "example.com/acme/cms",
 	}); err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
-	assertFileContains(t, target, "plugin.yaml", `name: "内容 \"CMS\""`)
+	item := readMetadata(t, target)
+	if item.Name != `内容 "CMS" {{ .Name }}` || item.Description != item.Name+" 插件。" {
+		t.Fatalf("插件标题或描述发生变化 %v", item)
+	}
 	assertFileContains(t, target, "go.mod", "module example.com/acme/cms")
-	assertFileContains(t, target, "manifest_gen.go", `pluginmanifest "example.com/acme/cms/manifest"`)
+	assertFileContains(t, target, "bootstrap/registry_gen.go", `"example.com/acme/cms/manifest"`)
 }
 
 func TestInitPluginRefusesToOverwriteExistingFile(t *testing.T) {
@@ -114,8 +125,8 @@ func TestInitPluginRefusesToOverwriteExistingFile(t *testing.T) {
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatalf("MkdirAll failed: %v", err)
 	}
-	pluginYAML := filepath.Join(target, "plugin.yaml")
-	if err := os.WriteFile(pluginYAML, []byte("existing\n"), 0o644); err != nil {
+	pluginJSON := filepath.Join(target, "plugin.json")
+	if err := os.WriteFile(pluginJSON, []byte("existing\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile failed: %v", err)
 	}
 
@@ -123,7 +134,7 @@ func TestInitPluginRefusesToOverwriteExistingFile(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "不会覆盖") {
 		t.Fatalf("expected overwrite error, got %v", err)
 	}
-	content, readErr := os.ReadFile(pluginYAML)
+	content, readErr := os.ReadFile(pluginJSON)
 	if readErr != nil || string(content) != "existing\n" {
 		t.Fatalf("existing file changed: content=%q err=%v", content, readErr)
 	}
@@ -163,7 +174,9 @@ func TestInitPluginWithFrontendStandalone(t *testing.T) {
 	assertFileContains(t, target, "sparq.build.yaml", "package_manager: pnpm")
 	assertFileExcludes(t, target, "manifest/manifest.go", "Component")
 	assertFileContains(t, target, "frontend/manifest.json", "host_api")
-	assertFileContains(t, target, "manifest_gen.go", "runtime_profile")
+	assertFileContains(t, target, "bootstrap.go", "//go:embed plugin.json frontend/*.json\nvar declarations embed.FS")
+	assertFileExcludes(t, target, "bootstrap/registry_gen.go", "runtime_profile")
+	assertPathNotExists(t, target, "manifest_gen.go")
 	assertPathNotExists(t, target, filepath.Join("frontend", "admin", "index.html"))
 	assertPathNotExists(t, target, filepath.Join("frontend", "summary", "index.html"))
 }
@@ -184,6 +197,11 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 	if _, err := initPlugin(pluginOptions{name: "cms", dir: target, runtimes: []string{"local"}}); err != nil {
 		t.Fatalf("initPlugin failed: %v", err)
 	}
+	original := readScaffoldFile(t, target, "bootstrap.go") + "\n//go:embed plugin.json\nvar extra embed.FS\n"
+	writeScaffoldFile(t, target, "bootstrap.go", original)
+	if err := os.Remove(filepath.Join(target, "bootstrap", "registry_gen.go")); err != nil {
+		t.Fatal(err)
+	}
 	frontend, err := AddFrontend(FrontendAddOptions{Dir: target})
 	if err != nil {
 		t.Fatalf("AddFrontend failed: %v", err)
@@ -195,7 +213,50 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.9.0"`)
 	assertFileExcludes(t, target, "manifest/manifest.go", "Frontend")
 	assertFileContains(t, target, "frontend/manifest.json", "host_api")
-	assertFileContains(t, target, "manifest_gen.go", "runtime_profile")
+	expected := strings.Replace(original, "//go:embed plugin.json", "//go:embed plugin.json frontend/*.json", 1)
+	if readScaffoldFile(t, target, "bootstrap.go") != expected {
+		t.Fatal("添加前端应只更新 declarations 的嵌入指令")
+	}
+	assertFileExcludes(t, target, "bootstrap/registry_gen.go", "runtime_profile")
+	assertPathNotExists(t, target, "manifest_gen.go")
+}
+
+func TestAddFrontendRollsBackBootstrapOnRegistryConflict(t *testing.T) {
+	root := t.TempDir()
+	createTestPlugin(t, root, "cms", "cms")
+	target := filepath.Join(root, "cms")
+	original := readScaffoldFile(t, target, "bootstrap.go")
+	const registry = "package bootstrap\n// 手工维护的注册表。\n"
+	writeScaffoldFile(t, target, "bootstrap/registry_gen.go", registry)
+	if err := os.Mkdir(filepath.Join(target, "frontend"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err == nil || !strings.Contains(err.Error(), "registry_gen.go") {
+		t.Fatalf("应拒绝覆盖已有注册表，得到 %v", err)
+	}
+	if readScaffoldFile(t, target, "bootstrap.go") != original || readScaffoldFile(t, target, "bootstrap/registry_gen.go") != registry {
+		t.Fatal("写入注册表失败后未恢复原有入口和绑定")
+	}
+	if files, err := os.ReadDir(filepath.Join(target, "frontend")); err != nil || len(files) != 0 {
+		t.Fatalf("原有空目录未恢复 %v %v", files, err)
+	}
+	assertPathNotExists(t, target, "sparq.build.yaml")
+}
+
+func TestAddFrontendPreservesCustomBootstrap(t *testing.T) {
+	root := t.TempDir()
+	createTestPlugin(t, root, "cms", "cms")
+	target := filepath.Join(root, "cms")
+	original := strings.Replace(readScaffoldFile(t, target, "bootstrap.go"), "//go:embed plugin.json", "//go:embed *.json", 1)
+	writeScaffoldFile(t, target, "bootstrap.go", original)
+	if _, err := AddFrontend(FrontendAddOptions{Dir: target}); err == nil || !strings.Contains(err.Error(), "go:embed") {
+		t.Fatalf("自定义嵌入指令应提示手工处理，得到 %v", err)
+	}
+	if readScaffoldFile(t, target, "bootstrap.go") != original {
+		t.Fatal("添加前端改写了自定义入口")
+	}
+	assertPathNotExists(t, target, "frontend")
+	assertPathNotExists(t, target, "sparq.build.yaml")
 }
 
 func TestAddFrontendRefusesNonEmptyFrontend(t *testing.T) {
@@ -251,6 +312,7 @@ func TestInitPluginHTTPCreatesStaticDevelopmentExample(t *testing.T) {
 	assertPathNotExists(t, target, "plugins.dev.yaml")
 	assertPathNotExists(t, target, "sparq.dev.yaml")
 	assertFileContains(t, target, DevExampleFileName, "id: your-plugin-code")
+	assertFileContains(t, target, DevExampleFileName, "manifest: plugin.json")
 	assertFileContains(t, target, DevExampleFileName, "所有相对路径均以当前配置文件所在目录为基准")
 	assertFileExcludes(t, target, DevExampleFileName, "../../sparq-app", "../../packages/sparq-protocol", "../../bin/sparq-tool")
 }
@@ -327,6 +389,16 @@ func TestParseComponents(t *testing.T) {
 	}
 }
 
+func readMetadata(t *testing.T, root string) plugin.PackageMetadata {
+	t.Helper()
+	data := readScaffoldFile(t, root, "plugin.json")
+	var item plugin.PackageMetadata
+	if err := json.Unmarshal([]byte(data), &item, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
 func assertFileExists(t *testing.T, root string, relative string) {
 	t.Helper()
 	info, err := os.Stat(filepath.Join(root, relative))
@@ -399,7 +471,10 @@ func TestFrontendOnlyDevelopmentDoesNotRequireRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"go.mod", "bootstrap.go", "manifest_gen.go", "bootstrap", "cmd", "manifest"} {
+	if item := readMetadata(t, root); item.Code != "editor" {
+		t.Fatalf("纯前端插件编码无效 %v", item)
+	}
+	for _, path := range []string{"plugin.yaml", "go.mod", "bootstrap.go", "manifest_gen.go", "bootstrap", "cmd", "manifest"} {
 		assertPathNotExists(t, root, path)
 	}
 	cfg, err := dev.LoadConfig(filepath.Join(root, DevExampleFileName))

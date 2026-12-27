@@ -9,13 +9,12 @@ import (
 	"testing"
 
 	"github.com/zane-xin/sparq-protocol/plugin"
-	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
 func createIndexedPlugin(t *testing.T, root, name string, mode plugin.RuntimeKind) string {
 	t.Helper()
 	dir := filepath.Join(root, name)
-	writeLocalPluginFile(t, filepath.Join(dir, "plugin.yaml"), "apiVersion: sparq.io/v1\nkind: Plugin\nmetadata: {id: "+name+", code: "+name+", name: Demo, version: 0.1.0}\nsparq: {protocol: '>=0.1.0 <0.2.0'}\n")
+	writeLocalPluginFile(t, filepath.Join(dir, "plugin.json"), `{"code":"`+name+`","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"}}`)
 	writeLocalPluginFile(t, filepath.Join(dir, "go.mod"), "module example.com/"+name+"\n")
 	writeLocalPluginFile(t, filepath.Join(dir, "bootstrap.go"), "package demo\n")
 	writeLocalPluginFile(t, filepath.Join(dir, "manifest", "manifest.go"), `package manifest
@@ -26,7 +25,6 @@ func createIndexedPlugin(t *testing.T, root, name string, mode plugin.RuntimeKin
  func Compose(a int)(int,error){panic("local list/sync 不能执行 Go")}
 `)
 	writeLocalPluginFile(t, filepath.Join(dir, "manifest", "resource.json"), "{}")
-	generateLocalPluginManifest(t, filepath.Join(dir, "plugin.yaml"))
 	if err := SaveIndex(dir, mode); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +58,7 @@ func TestLocalIndexAndGeneratedAssembly(t *testing.T) {
 	if err := Write(result); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{filepath.Join(cms, "manifest", "resource.json"), filepath.Join(cms, "manifest", "manifest.go"), filepath.Join(cms, "plugin.yaml"), shared, filepath.Join(root, "go.work")} {
+	for _, path := range []string{filepath.Join(cms, "manifest", "resource.json"), filepath.Join(cms, "manifest", "manifest.go"), filepath.Join(cms, "plugin.json"), shared, filepath.Join(root, "go.work")} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -122,16 +120,5 @@ func writeLocalPluginFile(t *testing.T, path string, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatalf("WriteFile failed: %v", err)
-	}
-}
-
-func generateLocalPluginManifest(t *testing.T, path string) {
-	t.Helper()
-	result, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: path})
-	if err != nil {
-		t.Fatalf("GenerateGo failed: %v", err)
-	}
-	if err := manifest.WriteGo(result); err != nil {
-		t.Fatalf("WriteGo failed: %v", err)
 	}
 }

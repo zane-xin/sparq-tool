@@ -117,7 +117,7 @@ st plugin add frontend --path shop
 pnpm --dir shop/frontend install
 ```
 
-命令创建 `frontend/` 项目，更新生成文件，保留已有包信息和手写 Go 声明。前端目录非空或已有重复声明时拒绝修改。前端工程使用 `@sparqjs/plugin-sdk` 和 `@sparqjs/vite-plugin`，Vite 入口是 `frontend/src/frontend.ts`。
+命令创建 `frontend/` 项目，将 `bootstrap.go` 中 `declarations` 的嵌入范围扩展到 `frontend/*.json`，再刷新注册绑定。前端目录非空、前端已声明或找不到脚手架的嵌入指令时会拒绝修改。前端工程使用 `@sparqjs/plugin-sdk` 和 `@sparqjs/vite-plugin`，Vite 入口是 `frontend/src/frontend.ts`。
 
 ### make 系列命令
 
@@ -135,13 +135,15 @@ st make:event-listener GrantPoints --target order.paid
 st make:event-listener AuditOrders --target "shop:order.*"
 ```
 
-声明在 `manifest/`，公开契约在 `contract/`，处理器在 `app/`。方法默认按声明名推导，能力按最后一段推导，显式填写 `Method` 可改绑导出方法。业务方法首参为 `context.Context`，最后一个返回值为 `error`。计划只可投递本插件中不带业务参数的 Job。跨插件精确监听使用完整目标，例如 `--target shop:order.paid --contract example.org/shop/contract`。通配事件须指定插件命名空间。
+首次执行 `make:cap` 和 `make:event` 时，工具分别创建 `manifest/caps.go` 和 `manifest/event.go`，在 `manifest/manifest.go` 的 `Compose` 中引用对应声明。后续同类声明追加到原文件的 `Caps` 或 `Events` 切片。站点指令按需在 `manifest/directive.go` 手写，并在 `Compose` 中赋给 `base.SiteDirectives`。
+
+公开契约在 `contract/`，处理器在 `app/`。方法默认按声明名推导，能力按最后一段推导，显式填写 `Method` 可改绑导出方法。业务方法首参为 `context.Context`，最后一个返回值为 `error`。计划只可投递本插件中不带业务参数的 Job。跨插件精确监听使用完整目标，例如 `--target shop:order.paid --contract example.org/shop/contract`。通配事件须指定插件命名空间。
 
 精确监听器引用定义方的 `contract/` 公开类型。Tool 从方法签名提取 Hook 输入、补丁和 Event 载荷，以完整 Go 导入路径加类型名作为引用。版本跟随声明中的 `Version`，默认 `v1`。同一插件的精确监听在生成时与定义核对，跨插件在宿主装配时比对。通配事件接收 `events.Envelope`，不绑定固定载荷。
 
 当前生成器有以下限制。
 
-- 扩展已有的 `manifest/jobs.go` 时，确认 `Compose` 引用了 `Jobs`，并核对 `bootstrap/registry_gen.go` 中的任务绑定。声明未参与组合时，命令仍可能成功。若开发索引已经过期，运行 `st manifest generate plugin.yaml` 更新索引。
+- 扩展已有的 `manifest/jobs.go` 时，确认 `Compose` 引用了 `Jobs`，并核对 `bootstrap/registry_gen.go` 中的任务绑定。声明未参与组合时，命令仍可能成功。若开发索引已经过期，运行 `st manifest generate plugin.json` 更新索引。
 - Job、Schedule、Hook 和 Event 的带接收器方法可能在每次执行时使用新建的零值对象，已装配的业务依赖不会自动传入。Job 参数应使用具名业务类型，`any` 会产生错误的类型引用。
 - 无插件前缀的宿主公开目标（如 `resource.created`）会被当作本插件的定义检查，生成可能失败。生命周期校验还可能把辅助类型的同名方法计入实际实例，请核对 `Register` 返回的实例实现了所声明的阶段。
 
@@ -149,15 +151,20 @@ st make:event-listener AuditOrders --target "shop:order.*"
 
 ### manifest validate 与 manifest generate
 
+在插件根目录执行以下命令。省略路径时读取当前目录下的 `plugin.json`。也可以用 `--file` 或 `-f` 指定其他插件的 `plugin.json`，与位置参数互斥。
+
 ```sh
-st manifest validate plugin.yaml
-st manifest generate plugin.yaml
-st manifest generate plugin.yaml --check
+st manifest validate plugin.json
+st manifest generate plugin.json
+st manifest generate plugin.json --check
 ```
 
-`plugin.yaml` 只保留 `apiVersion`、`kind`、`metadata` 和 `sparq.protocol`。作者在 `metadata.authors` 填写维护者。运行方式、资源、对外能力、设置、权限和菜单等业务声明由 `manifest/Compose` 组合。前端入口、宿主要求和前端能力放在 `frontend/manifest.json`，例如 `field-editor` 引用 `component` 类型入口。禁止手填前端构建产物。
+- `validate` 检查包信息和前端声明格式。纯前端插件还会校验组合后的协议清单。
+- `generate` 根据 Go 声明更新 `bootstrap/registry_gen.go` 和所需的 Provider 绑定，再执行根包 `Manifest()` 校验结果并刷新开发索引。只对可信插件运行该命令。采用手工装配且没有生成目标的插件仍会刷新索引。
+- `generate --check` 比对现有 Go 绑定与声明，缺失或过期时返回错误。它既不写入绑定，也不刷新索引。
+- 纯前端插件执行 `generate` 时只校验声明。完整发布清单由 `plugin build` 输出。
 
-`validate` 检查基础字段和前端声明格式。Go 项目执行 `generate` 时会运行工作区内的组合逻辑，仅对可信源码执行。工具维护根包 `manifest_gen.go` 与 `bootstrap/registry_gen.go`。有状态 Provider 的方法适配代码在其所在包的 `registry_gen.go` 中生成，由手写装配入口传入当前实例。纯前端项目校验声明，不生成 Go 文件。`--check` 只比较现有生成文件，适用于 CI。
+[完整插件清单](plugin-composed-manifest-handoff.md)列出 `plugin.json` 示例、Go 组合入口和构建顺序。
 
 ### checksum create / verify
 
@@ -269,7 +276,7 @@ sparq-tool local list [workspace-root]
 sparq-tool local sync [workspace-root]
 ```
 
-按与 `local list` 相同的方式读取工作区，识别其中包含 `plugin.yaml` 且支持 `local` runtime 的插件源码目录。命令先检查每个 Local 插件的 `manifest_gen.go` 未过期，再生成 `sparq-app/cmd/sparq/plugins_gen.go`。生成文件显式导入插件根 package，并把插件 `Manifest()` 与 `Register` 组成 `plugin.PluginPackage`。Manifest 包含插件名称、版本、说明、作者、包级 `depends_on`、runtime、前端入口、前端 capability、权限 contribution、Schema Resource、贡献目标和菜单 contribution；Local 与 Remote 使用插件根 package 返回的同一个完整协议对象。
+命令按 `local list` 的规则选出含 `plugin.json` 且支持 Local 的 Go 插件，检查注册绑定后生成 `sparq-app/cmd/sparq/plugins_gen.go`。生成文件显式导入插件根包，通过 `Manifest()` 与 `Register` 组成 `plugin.PluginPackage`。Local 和 Remote 调用同一个根包入口。
 
 默认壳通过统一 Reconciler 从唯一 PluginRegistry 的完整快照同步 Builtin、Local 和 Remote 插件状态。Event Consumer 与 Contribution 都按快照对账；Contribution 在首个有效实例出现时 Enable，Manifest 升级时 Upgrade，最后一个有效实例消失时 Missing。
 
@@ -456,7 +463,7 @@ app:
 
 plugin:
   id: cms
-  manifest: plugins/sparq-plugins-cms/plugin.yaml
+  manifest: plugins/sparq-plugins-cms/plugin.json
   endpoint: http://127.0.0.1:19091
   command: go run ./cmd/cms
   secret: 0123456789abcdef0123456789abcdef
@@ -477,7 +484,7 @@ frontend:
   health: /src/frontend.ts
 ~~~
 
-app.command 可选；省略时使用已经运行的宿主。plugin.manifest 省略时默认为配置文件同目录下的 plugin.yaml，并且始终校验 metadata.code。Go 后端使用支持 Remote 的完整清单。纯前端无需后端配置。运行 Remote 时 plugin.secret 必须至少 32 字节，工具只注入插件进程；宿主必须在 `dev.plugins.<plugin>` 中预先配置相同值。`app.dev_secret` 必须与宿主 `dev.token_secret` 相同，用于申请开发生命周期 session。存在 `frontend/src/frontend.ts` 时自动启用前端并登记该唯一 root；多个插件同时联调时通过 `frontend.url` 和对应启动命令分配不同端口。
+app.command 可选；省略时使用已经运行的宿主。`plugin.manifest` 默认指向配置文件同目录的 `plugin.json`，其中的 `code` 必须与 `plugin.id` 一致。Go 后端使用支持 Remote 的完整清单。纯前端无需后端配置。运行 Remote 时 plugin.secret 必须至少 32 字节，工具只注入插件进程；宿主必须在 `dev.plugins.<plugin>` 中预先配置相同值。`app.dev_secret` 必须与宿主 `dev.token_secret` 相同，用于申请开发生命周期 session。存在 `frontend/src/frontend.ts` 时自动启用前端并登记该唯一 root；多个插件同时联调时通过 `frontend.url` 和对应启动命令分配不同端口。
 
 启动过程中会重试健康检查；未启用 `plugin.reload` 时任一进程退出都会结束本次开发会话。宿主、前端退出或收到 Ctrl+C 时，工具会停止本次启动的进程并调用 /dev/auth/revoke。--dry-run 只打印计划，不启动进程。前端环境变量为 VITE_SPARQ_HOST、VITE_SPARQ_PLUGIN_ID、VITE_SPARQ_DEV_TOKEN；插件后端环境变量包含 SPARQ_APP_URL、SPARQ_PLUGIN_ID 和 SPARQ_<PLUGIN>_APP_URL、BASE_URL、ADDR、PLUGIN_SECRET。
 
@@ -535,13 +542,14 @@ frontend:
 sparq-tool plugin package [path] [--manifest-json <path>]
 ```
 
-本地包包含 `plugin.yaml`、`manifest.json`、`release.json`、`checksums.txt` 和本次构建的交付文件。纯前端生成 `frontend_bundle`。默认读取 `release/manifest.json`，`--manifest-json` 指定的清单也须与本次构建摘要一致。工具核对源码、完整清单、Runner 和前端资源摘要，版本相同且内容有变化时仍需重新构建。打包不运行项目源码。
+本地包包含 `plugin.json`、`manifest.json`、`release.json`、`checksums.txt` 和本次构建的交付文件。纯前端生成 `frontend_bundle`。默认读取 `release/manifest.json`，`--manifest-json` 指定的清单也须与本次构建摘要一致。工具核对源码、完整清单、Runner 和前端资源摘要，版本相同且内容有变化时仍需重新构建。打包不运行项目源码。
 
 构建摘要只覆盖插件目录内的源码。若只改了目录外的本地 Go 依赖，旧 Runner 可能仍能通过打包校验。此时请重新构建插件，发布时避免复用旧候选包。带 Remote Runner 的 `plugin publish` 目前还要求前端产物，纯 Go 插件即使本地打包成功，也会在生成托管发布候选包时失败。
 
-已生成的包内结构：
+包含后端和前端的包内结构如下。
 
 ```text
+plugin.json
 release.json
 manifest.json
 checksums.txt
@@ -549,7 +557,7 @@ bin/<plugin-code>
 frontend/
 ```
 
-`signatures/release.ed25519`、`manifest generate --check` 前置检查和安装侧校验后续接入。完整结构见 [插件发布包格式](plugin-package-format.md)。
+打包不会代替 `manifest generate --check` 检查 Go 绑定。完整结构见[插件发布包格式](plugin-package-format.md)。
 
 ### plugin download
 
@@ -576,19 +584,21 @@ sparq-tool plugin publish [path] --bump patch
 sparq-tool plugin publish [path] --version 2.0.0-beta.1
 ```
 
-在交互终端执行且没有指定版本参数时，命令先显示 `plugin.yaml` 当前版本，并提供保持版本、递增 Patch/Minor/Major 和自定义版本五种选择；直接回车默认递增 Patch。自定义版本必须是完整 SemVer，例如 `2.0.0` 或 `2.0.0-beta.1`。
+在交互终端执行且没有指定版本参数时，命令先显示 `plugin.json` 当前版本，并提供保持版本、递增 Patch/Minor/Major 和自定义版本五种选择；直接回车默认递增 Patch。自定义版本必须是完整 SemVer，例如 `2.0.0` 或 `2.0.0-beta.1`。
 
 脚本和 CI 中必须显式选择一种版本策略：`--bump patch|minor|major` 或 `--version <semver>`。两个参数互斥，缺少参数时非交互发布会直接失败，不会默认沿用或递增版本；需要沿用当前版本时显式把当前版本传给 `--version`。
 
-命令先解析并检查 Auth Profile；认证缺失或过期时不会修改插件版本，也不会执行构建。确定版本后，命令先保存本地恢复状态，再将结果原子写回 `plugin.yaml`，清理旧的 `release/manifest.json` 并重新生成 `manifest_gen.go`，再执行 `plugin build --target all`。前端构建产物只打成一个 `frontend_bundle`；存在 Remote Runner 时按 Linux、macOS、Windows 的 amd64/arm64 六个平台分别交叉构建并打成同时包含前后端的 `managed_remote` 组合包。没有这两类产物时生成一个 `plugin_package` 兼容候选包。命令最后生成临时审核源码包，创建或恢复上传会话，补传候选包并调用 finalize。平台响应中的版本、来源摘要、候选摘要和交付目标必须与本地结果一致，否则命令失败。
+命令先检查 Auth Profile，保存本地恢复状态并执行远程发布预检。预检通过后，版本有变化时才原子写回 `plugin.json`。工具清理旧的 `release/manifest.json`，按需更新 Go 绑定，未命中候选包缓存时执行完整构建。
 
-`plugin.yaml` 是应用代码、版本号和 Sparq 兼容约束的唯一事实来源。版本一旦写入，即使构建、打包或上传失败也不会自动回滚，命令也不会创建 Git commit 或 tag；再次执行会从 `$SPARQ_HOME/sparq-tool/publish-state/` 恢复同一目标版本，不会重复 bump。首个版本可以不填版本说明；已有其他版本时必须使用 `-m/--message`。发布固定使用认证配置中的当前 profile，幂等键由本地发布会话自动生成和维护，不提供命令行覆盖。
+纯前端生成一个 `frontend_bundle`。Remote Runner 和前端共同交付时，工具按 Linux、macOS、Windows 的 amd64/arm64 六个平台生成 `managed_remote` 组合包。没有前端和 Remote Runner 时生成一个 `plugin_package` 兼容候选包。工具创建或恢复上传会话，补传候选包并调用 finalize。平台返回的版本、来源摘要、候选摘要和交付目标必须与本地结果一致。
+
+`plugin.json` 是应用代码、版本号和 Sparq 兼容约束的唯一事实来源。版本一旦写入，即使构建、打包或上传失败也不会自动回滚，命令也不会创建 Git commit 或 tag；再次执行会从 `$SPARQ_HOME/sparq-tool/publish-state/` 恢复同一目标版本，不会重复 bump。首个版本可以不填版本说明；已有其他版本时必须使用 `-m/--message`。发布固定使用认证配置中的当前 profile，幂等键由本地发布会话自动生成和维护，不提供命令行覆盖。
 
 命令依次调用源码上传、发布会话详情、候选上传和 finalize 接口。源码上传后版本保持 `validating`，finalize 原子核对并冻结完整候选清单后才进入 `review_pending`。当前登录用户必须是 Application 所属开发者的启用成员。平台开发者主体的 `frontend_bundle` 与完整六平台 `managed_remote` 进入 `internal_review`，人工审核通过后在同一事务内提升为正式 Artifact；普通开发者主体返回 `rebuild_required`。`plugin_package` 只作兼容候选，不会直接提升。
 
 候选包上传失败时源码记录已经创建，CLI 会在错误中保留 `source_upload_id` 和源码 SHA-256，不声称整个发布成功。
 
-平台返回 `404/40400` 时，CLI 会显示当前插件 code、认证 endpoint 和 profile，并提示检查 `plugin.yaml` 与 Marketplace 管理端的应用登记。该提示只用于排查，不会自动创建应用。
+平台返回 `404/40400` 时，CLI 会显示当前插件 code、认证 endpoint 和 profile，并提示检查 `plugin.json` 与 Marketplace 管理端的应用登记。该提示只用于排查，不会自动创建应用。
 
 ### theme publish
 

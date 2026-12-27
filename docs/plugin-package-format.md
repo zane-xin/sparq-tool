@@ -10,8 +10,8 @@
 
 发布包只保存运行和安装需要的文件：
 
-- 插件 Manifest 源文件集合。
-- 由 Manifest 转换得到的稳定协议清单。
+- 包信息和可选的前端声明。
+- 构建阶段导出的完整协议清单。
 - 后端可执行产物。
 - 前端构建产物。
 - 校验和签名文件。
@@ -39,27 +39,26 @@
 cms-0.1.0.tar.gz
 ```
 
-`plugin-code` 来自 `plugin.yaml` 的 `metadata.code`，`version` 来自 `metadata.version`。工具不从目录名推导这两个值。
+文件名使用 `plugin.json` 的 `code` 和 `version`，与源码目录名无关。
 
 ## 压缩包根目录
 
 压缩包解开后，文件直接位于根目录，不再包含一层 `<plugin-code>/` 包裹目录。
 
-原因是安装阶段会先解压到临时 staging 目录，再读取 staging 根目录的 `plugin.yaml`。这样 installer 不需要猜测压缩包顶层目录名称，也能避免包名和 Manifest code 不一致时出现歧义。
+安装时宿主从解压目录根部读取 `release.json`，根据其中的路径加载完整的 `manifest.json`。云市场还会核对 `plugin.json` 中的编码、版本和协议范围。
 
 ```text
 .
-├── plugin.yaml
+├── plugin.json
 ├── manifest.json
 ├── release.json
 ├── checksums.txt
 ├── signatures/           # 可选，签名接入后生成
 │   └── release.ed25519
-├── schema/
-│   └── *.schema.json
 ├── bin/
 │   └── <plugin-code>
 ├── frontend/
+│   ├── manifest.json
 │   ├── assets/
 │   └── modules/
 └── README.md
@@ -67,27 +66,15 @@ cms-0.1.0.tar.gz
 
 ## 必需文件
 
-### `plugin.yaml`
+### `plugin.json`
 
-插件 Manifest 主清单。它和 `schema_resources[].file` 引用的 JSON 文件共同组成 Manifest 源文件集合。
-
-安装和更新阶段必须重新读取 `plugin.yaml` 并执行 `manifest validate`。不能只信任 `release.json` 或文件名。
+插件作者维护的包信息。归档保留 `plugin.json` 原文，有前端声明时同时保留 `frontend/manifest.json`。这两个文件的用途与示例见[完整插件清单](plugin-composed-manifest-handoff.md)。
 
 ### `manifest.json`
 
-由 Manifest 源文件集合转换得到的 `packages/sparq-protocol/plugin.Manifest` JSON。
+构建阶段导出的 `sparq-protocol/plugin.Manifest`。Go 插件通过根包 `Manifest()` 组合业务声明和嵌入文件，纯前端插件由工具合并包信息、前端声明和构建产物。
 
-用途：
-
-- 让安装阶段可以快速读取稳定协议对象。
-- 让 release 审计不需要重新理解 YAML 输入模型。
-- 让后续 marketplace 或远程构建服务可以基于同一协议对象做索引。
-
-生成规则：
-
-- 必须由 `plugin.yaml` 和引用文件生成。
-- 字段顺序由 Go JSON 编码结果决定，不手写维护。
-- `manifest.json` 与 `plugin.yaml` 不一致时，安装阶段必须拒绝该包。
+打包默认读取 `release/manifest.json`，检查协议结构并核对 `code`、`version` 和 `protocol.range`。缺少完整清单、与 `plugin.json` 身份不一致或构建摘要失效时，命令会拒绝打包。
 
 ### `release.json`
 
@@ -108,7 +95,8 @@ cms-0.1.0.tar.gz
   },
   "artifacts": {
     "manifest": "manifest.json",
-    "backend": "bin/cms"
+    "backend": "bin/cms",
+    "frontend": "frontend"
   },
   "delivery": {
     "kind": "managed_remote",
@@ -117,8 +105,8 @@ cms-0.1.0.tar.gz
     "target_arch": "amd64"
   },
   "source_files": [
-    "plugin.yaml",
-    "schema/cms.documents.schema.json"
+    "plugin.json",
+    "frontend/manifest.json"
   ],
   "created_at": "2026-08-02T00:00:00Z",
   "tool": {
@@ -131,15 +119,15 @@ cms-0.1.0.tar.gz
 字段语义：
 
 - `format`：包格式版本。第一版固定为 `sparq.plugin.package.v1`。
-- `plugin`：来自 Manifest metadata，用于安装前展示和路径选择。
-- `protocol.range`：来自 `plugin.yaml` 的 `sparq.protocol`。
+- `plugin` 包含 `plugin.json` 的 `code`、`name` 和 `version`。
+- `protocol.range` 沿用 `plugin.json` 中的同名兼容范围。
 - `artifacts.manifest`：稳定协议清单路径，固定为 `manifest.json`。
 - `artifacts.backend`：后端可执行文件路径；纯前端插件可为空。
 - `artifacts.frontend`：前端构建产物目录；无前端 entry 时可为空。
 - `delivery.kind`：发布候选变体。当前支持 `frontend_bundle` 和 `managed_remote`；未设置时表示兼容整包。
 - `delivery.runtime`：`managed_remote` 固定为 `http`，并且必须同时包含后端和前端构建产物。
 - `delivery.target_os/target_arch`：Remote Runner 的目标平台；前端包为空。
-- `source_files`：Manifest 源文件集合，至少包含 `plugin.yaml`。
+- `source_files` 列出 `plugin.json` 和可选的 `frontend/manifest.json`。
 - `created_at`：构建时间，使用 UTC RFC3339。未由受控构建环境显式提供时固定为 Unix Epoch，避免同一源码和构建产物重复打包后产生不同 SHA-256。
 - `tool`：生成工具信息，用于排查包来源。
 
@@ -157,7 +145,7 @@ cms-0.1.0.tar.gz
 - 路径必须相对发布包根目录。
 - 不包含 `checksums.txt` 自身。
 - 不包含 `signatures/*`。
-- 必须包含 `plugin.yaml`、`manifest.json`、`release.json` 和所有发布产物。
+- 必须包含 `plugin.json`、`manifest.json`、`release.json` 和所有发布产物。
 
 安装阶段先校验 `checksums.txt`，再读取 Manifest。
 
@@ -190,10 +178,6 @@ bin/<plugin-code>
 ### `README.md`
 
 插件说明文档。可选，但建议保留，供本地安装前查看。
-
-### `schema/`
-
-`plugin.yaml` 中 `spec.contributions.schema_resources[].file` 引用的 JSON 文件必须进入发布包。目录名不强制为 `schema`，但路径必须和 Manifest 中的相对路径完全一致。
 
 ## 路径和安全规则
 
@@ -228,7 +212,7 @@ bin/<plugin-code>
 
 当前 `plugin package` 已完成：
 
-1. 优先读取并校验 `plugin build` 生成的 `release/manifest.json`，再生成包内 `manifest.json`；Compose 插件缺少构建产物时拒绝打包。
+1. 从完整构建清单生成包内 `manifest.json`，缺少构建产物时拒绝打包。
 2. 使用包内 `checksums.txt`，不再生成外置 `.sha256`。
 3. 从 `frontend/dist` 读取构建结果，发布包写入 `frontend/`，排除 `.vite/` 构建元数据。
 4. 将 `release/bin/<plugin-code>` 或 `bin/<plugin-code>` 归一为包内 `bin/<plugin-code>`。

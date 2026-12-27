@@ -85,12 +85,12 @@ func Discover(options DiscoverOptions) ([]Entry, error) {
 	return discover(root, false)
 }
 
-func discover(root string, checkGeneratedManifest bool) ([]Entry, error) {
+func discover(root string, checkBindings bool) ([]Entry, error) {
 	dirs, err := readGoWorkUseDirs(root)
 	if err != nil {
 		return nil, err
 	}
-	return scanPlugins(root, dirs, checkGeneratedManifest)
+	return scanPlugins(root, dirs, checkBindings)
 }
 
 // Write 将生成结果写入目标文件。
@@ -104,7 +104,7 @@ func Write(result GenerateResult) error {
 	return os.WriteFile(result.Output, result.Content, 0o644)
 }
 
-func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Entry, error) {
+func scanPlugins(root string, dirs []string, checkBindings bool) ([]Entry, error) {
 	var entries []Entry
 	var issues []error
 	for _, dir := range dirs {
@@ -127,12 +127,12 @@ func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Ent
 		if !mode.Supports(plugin.RuntimeLocal) {
 			continue
 		}
-		if checkGeneratedManifest {
-			generatedManifest, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
+		if checkBindings {
+			bindings, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
 			if err != nil {
 				return nil, err
 			}
-			if err := manifest.CheckGo(generatedManifest); err != nil {
+			if err := manifest.CheckGo(bindings); err != nil {
 				return nil, err
 			}
 		}
@@ -145,10 +145,10 @@ func scanPlugins(root string, dirs []string, checkGeneratedManifest bool) ([]Ent
 			return nil, err
 		}
 		entries = append(entries, Entry{
-			Code: pluginManifest.Metadata.Code, Module: module,
-			ImportAlias: strings.ReplaceAll(pluginManifest.Metadata.Code, "-", "_") + "plugin",
-			Name:        pluginManifest.Metadata.Name, Version: pluginManifest.Metadata.Version,
-			Description: pluginManifest.Metadata.Description, DocsURL: pluginManifest.Metadata.Docs, Path: filepath.ToSlash(relativePath),
+			Code: pluginManifest.Code, Module: module,
+			ImportAlias: strings.ReplaceAll(pluginManifest.Code, "-", "_") + "plugin",
+			Name:        pluginManifest.Name, Version: pluginManifest.Version,
+			Description: pluginManifest.Description, DocsURL: pluginManifest.DocsURL, Path: filepath.ToSlash(relativePath),
 		})
 	}
 	if len(issues) > 0 {

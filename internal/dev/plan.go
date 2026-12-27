@@ -101,7 +101,7 @@ func NewPlan(config Config, options Options) Plan {
 		plan.FrontendCommand = strings.TrimSpace(options.FrontendCommand)
 	}
 	plan.BaseDir = defaultString(plan.BaseDir, ".")
-	plan.ManifestPath = defaultString(plan.ManifestPath, "plugin.yaml")
+	plan.ManifestPath = defaultString(plan.ManifestPath, manifest.DefaultFileName)
 	plan.ManifestPath = resolveOptionalPath(plan.BaseDir, plan.ManifestPath)
 	plan.AppCWD = resolvePath(plan.BaseDir, plan.AppCWD)
 	plan.PluginCWD = resolvePath(plan.BaseDir, plan.PluginCWD)
@@ -215,8 +215,8 @@ func (p Plan) Validate() error {
 	if err != nil {
 		return fmt.Errorf("校验插件清单失败: %w", err)
 	}
-	if item.Metadata.Code != p.PluginID {
-		return fmt.Errorf("插件清单 code %q 与 plugin.id %q 不一致", item.Metadata.Code, p.PluginID)
+	if item.Code != p.PluginID {
+		return fmt.Errorf("插件清单 code %q 与 plugin.id %q 不一致", item.Code, p.PluginID)
 	}
 	if p.FrontendEnabled {
 		if !item.HasFrontend() {

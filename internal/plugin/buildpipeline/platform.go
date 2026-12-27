@@ -73,7 +73,7 @@ func buildPlatforms(ctx context.Context, options PlatformOptions, run platformCo
 	}
 	entry := strings.TrimSpace(settings.Go.RemoteEntry)
 	if entry == "" {
-		entry = filepath.ToSlash(filepath.Join("cmd", item.Metadata.Code))
+		entry = filepath.ToSlash(filepath.Join("cmd", item.Code))
 	}
 	entryPath, err := resolveRelative(root, entry, "go.remote_entry")
 	if err != nil {
@@ -104,7 +104,7 @@ func buildPlatforms(ctx context.Context, options PlatformOptions, run platformCo
 		if err := os.MkdirAll(outputDir, 0o755); err != nil {
 			return nil, fmt.Errorf("创建 %s/%s 插件输出目录失败: %w", platform.OS, platform.Arch, err)
 		}
-		binaryPath := filepath.Join(outputDir, platformBinaryName(item.Metadata.Code, platform.OS))
+		binaryPath := filepath.Join(outputDir, platformBinaryName(item.Code, platform.OS))
 		environment := withPlatformEnvironment(os.Environ(), platform)
 		arguments := append([]string{"build", "-buildvcs=false"}, buildFlags...)
 		if tags := strings.TrimSpace(settings.Go.Tags); tags != "" {

@@ -21,13 +21,10 @@ func New() *cobra.Command {
 
 func newGenerateCommand() *cobra.Command {
 	var file string
-	var output string
-	var packageName string
-	var artifact string
 	var check bool
 	command := &cobra.Command{
-		Use:   "generate [plugin.yaml]",
-		Short: "由插件清单生成 Go Manifest 入口",
+		Use:   "generate [plugin.json]",
+		Short: "由 Go 声明生成处理器与 Provider 绑定",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
 			path, err := resolveManifestPath(file, args)
@@ -38,53 +35,37 @@ func newGenerateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !hasGo {
-				if _, err := buildpipeline.ResolveManifest(command.Context(), path); err != nil {
+			if hasGo && check {
+				result, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: path})
+				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(command.OutOrStdout(), "纯前端清单有效: %s，完整发布清单由 plugin build 生成\n", path)
-				return err
-			}
-			result, err := manifest.GenerateGo(manifest.GoGenerateOptions{
-				ManifestPath: path,
-				PackageName:  packageName,
-				Output:       output,
-				ArtifactPath: artifact,
-			})
-			if err != nil {
-				return err
-			}
-			if check {
 				if err := manifest.CheckGo(result); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(command.OutOrStdout(), "插件 Manifest 生成文件有效: %s\n", result.Output)
+				_, err = fmt.Fprintf(command.OutOrStdout(), "插件绑定检查通过: %s\n", path)
 				return err
 			}
-			if err := manifest.WriteGo(result); err != nil {
+			if _, err := buildpipeline.ResolveManifest(command.Context(), path); err != nil {
 				return err
 			}
-			if output == "" && packageName == "" && artifact == "" {
-				if _, err := buildpipeline.ResolveManifest(command.Context(), path); err != nil {
-					return err
-				}
+			if !hasGo {
+				_, err = fmt.Fprintf(command.OutOrStdout(), "纯前端清单有效: %s，完整发布清单由 plugin build 生成\n", path)
+				return err
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "插件 Manifest 已生成: %s\n", result.Output)
+			_, err = fmt.Fprintf(command.OutOrStdout(), "插件绑定与清单已更新: %s\n", path)
 			return err
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "插件清单文件路径")
-	command.Flags().StringVarP(&output, "output", "o", "", "生成文件路径，默认写入清单目录的 manifest_gen.go")
-	command.Flags().StringVar(&packageName, "package", "", "生成文件的 Go package，默认从插件根目录检测")
-	command.Flags().StringVar(&artifact, "artifact", "", "前端 artifact.json 路径，默认从插件根目录或 frontend 目录查找")
-	command.Flags().BoolVar(&check, "check", false, "只检查现有生成文件是否与 plugin.yaml 一致")
+	command.Flags().BoolVar(&check, "check", false, "只检查已有绑定与 Go 声明是否一致")
 	return command
 }
 
 func newValidateCommand() *cobra.Command {
 	var file string
 	command := &cobra.Command{
-		Use:   "validate [plugin.yaml]",
+		Use:   "validate [plugin.json]",
 		Short: "校验插件清单",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {
@@ -107,7 +88,7 @@ func newValidateCommand() *cobra.Command {
 					}
 				}
 			}
-			_, err = fmt.Fprintf(command.OutOrStdout(), "插件清单有效: %s (%s %s)\n", path, item.Metadata.Code, item.Metadata.Version)
+			_, err = fmt.Fprintf(command.OutOrStdout(), "插件清单有效: %s (%s %s)\n", path, item.Code, item.Version)
 			return err
 		},
 	}

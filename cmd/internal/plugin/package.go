@@ -89,10 +89,10 @@ func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
 	result, err := packager.PackagePlugin(packager.PluginPackageOptions{
 		SourceDir:       root,
 		OutputDir:       filepath.Join(root, output),
-		Code:            item.Metadata.Code,
-		Name:            item.Metadata.Name,
-		Version:         item.Metadata.Version,
-		ProtocolRange:   item.Sparq.Protocol,
+		Code:            item.Code,
+		Name:            item.Name,
+		Version:         item.Version,
+		ProtocolRange:   item.Protocol.Range,
 		ManifestJSON:    manifestJSON,
 		ReferencedFiles: item.ReferencedFiles(),
 		DeliveryKind:    options.DeliveryKind,
@@ -132,8 +132,8 @@ func packageManifestJSON(item manifest.Manifest, root string, options pluginPack
 	if err := protocolplugin.ValidateManifest(value); err != nil {
 		return nil, fmt.Errorf("校验完整插件协议清单失败: %w", err)
 	}
-	if string(value.Code) != item.Metadata.Code || value.Version != item.Metadata.Version || value.Protocol.Range != item.Sparq.Protocol {
-		return nil, fmt.Errorf("完整插件协议清单身份不一致: 得到 %s@%s，主清单要求 %s@%s", value.Code, value.Version, item.Metadata.Code, item.Metadata.Version)
+	if string(value.Code) != item.Code || value.Version != item.Version || value.Protocol.Range != item.Protocol.Range {
+		return nil, fmt.Errorf("完整插件协议清单身份不一致: 得到 %s@%s，主清单要求 %s@%s", value.Code, value.Version, item.Code, item.Version)
 	}
 	if options.FrontendOnly && value.Runtime != "" {
 		return nil, fmt.Errorf("插件 %s 声明了后端，不允许按纯前端包交付", value.Code)

@@ -32,16 +32,7 @@ func TestLocalListCommandReadsGoWorkPlugins(t *testing.T) {
 	t.Setenv("GOWORK", "")
 	root := t.TempDir()
 	writeLocalCommandFile(t, filepath.Join(root, "go.work"), "use ./plugins/cms\n")
-	writeLocalCommandFile(t, filepath.Join(root, "plugins", "cms", "plugin.yaml"), `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 0.1.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
+	writeLocalCommandFile(t, filepath.Join(root, "plugins", "cms", "plugin.json"), `{"code":"cms","name":"CMS","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"}}`)
 	writeLocalCommandFile(t, filepath.Join(root, "plugins", "cms", "go.mod"), "module example.com/cms\n")
 
 	dir := filepath.Join(root, "plugins", "cms")

@@ -10,22 +10,18 @@ import (
 	"github.com/zane-xin/sparq-protocol/plugin"
 )
 
-const baseManifest = `apiVersion: sparq.io/v1
-kind: Plugin
-metadata: {id: demo, code: demo, name: Demo, version: 1.0.0}
-sparq: {protocol: ">=0.1.0 <0.2.0"}
-`
+const baseManifest = `{"code":"demo","name":"Demo","version":"1.0.0","protocol":{"range":">=0.1.0 <0.2.0"}}`
 
 func TestLoadOnlyPackageInformation(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "plugin.yaml")
-	for _, spec := range []string{"depends_on: [shop]", "runtime: {supported: [local]}", "config_schema: {}", "lifecycle: {}", "components: []", "requires: {}", "provides: {}", "contributions: {}"} {
-		writeFile(t, path, baseManifest+"spec: {"+spec+"}\n")
-		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "spec") {
-			t.Fatalf("不能在基础 YAML 中声明 %s: %v", spec, err)
+	path := filepath.Join(root, "plugin.json")
+	for _, field := range []string{"id", "kind", "apiVersion", "metadata", "spec", "depends_on", "runtime", "lifecycle", "contributions", "entries", "frontend"} {
+		writeFile(t, path, strings.TrimSuffix(baseManifest, "}")+`,"`+field+`":{}}`)
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), field) {
+			t.Fatalf("基础声明不能包含 %s: %v", field, err)
 		}
 	}
-	for _, change := range [][2]string{{"code: demo", "code: other"}, {"1.0.0", "''"}, {"name: Demo", "name: ''"}, {">=0.1.0 <0.2.0", "bad"}, {"kind: Plugin", "other: unknown"}} {
+	for _, change := range [][2]string{{"demo", "Bad Code"}, {"1.0.0", ""}, {"Demo", ""}, {">=0.1.0 <0.2.0", "bad"}} {
 		writeFile(t, path, strings.Replace(baseManifest, change[0], change[1], 1))
 		if _, err := Load(path); err == nil {
 			t.Fatalf("应拒绝 %s", change[1])
@@ -33,16 +29,20 @@ func TestLoadOnlyPackageInformation(t *testing.T) {
 	}
 	writeFile(t, path, baseManifest)
 	item, err := Load(path)
-	if err != nil || item.HasFrontend() || item.Metadata.Code != "demo" {
+	if err != nil || item.HasFrontend() || item.Code != "demo" {
 		t.Fatalf("包信息 %v %v", item, err)
+	}
+	if m := item.ProtocolManifest(); m.Code != "demo" || m.ID != m.Code {
+		t.Fatalf("插件身份不一致: %s, %s", m.ID, m.Code)
 	}
 }
 
 func TestGoManifestComposeAndStaticFrontend(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "plugin.yaml")
+	path := filepath.Join(root, "plugin.json")
 	writeFile(t, path, baseManifest)
 	writeFile(t, filepath.Join(root, "bootstrap.go"), "package demo")
+	writeFile(t, filepath.Join(root, "bootstrap", "register.go"), "package bootstrap; func Register(){registerGenerated()}")
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/demo\n")
 	writeFile(t, filepath.Join(root, "manifest", "manifest.go"), "package manifest")
 	opts := GoGenerateOptions{ManifestPath: path}
@@ -78,26 +78,22 @@ func TestGoManifestComposeAndStaticFrontend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(out.Content, []byte("pluginmanifest.Compose(value)")) || !bytes.Contains(out.Content, []byte("demo.editor")) || !bytes.Contains(out.Content, []byte("frontend.mjs")) {
-		t.Fatal(string(out.Content))
+	if out.Output != filepath.Join(root, "bootstrap", "registry_gen.go") {
+		t.Fatalf("绑定生成位置错误: %s", out.Output)
 	}
 	if err := WriteGo(out); err != nil {
 		t.Fatal(err)
 	}
-	same, err := GenerateGo(opts)
-	if err != nil || !bytes.Equal(out.Content, same.Content) {
-		t.Fatalf("生成不确定 %v", err)
-	}
-	if err := CheckGo(same); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(root, "manifest_gen.go")); !os.IsNotExist(err) {
+		t.Fatalf("不应生成根清单代码: %v", err)
 	}
 	writeFile(t, artifactPath, `{"version":"0.1.0-123457","entry":"frontend.mjs","files":{"frontend.mjs":"changed"}}`)
 	updated, err := GenerateGo(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckGo(updated); err == nil || !strings.Contains(err.Error(), "过期") {
-		t.Fatalf("产物变化需要重新生成 %v", err)
+	if err := CheckGo(updated); err != nil || !bytes.Equal(out.Content, updated.Content) {
+		t.Fatalf("前端资源变动不应改变 Go 绑定: %v", err)
 	}
 }
 

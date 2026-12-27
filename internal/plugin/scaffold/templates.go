@@ -1,21 +1,5 @@
 package scaffold
 
-const pluginYAMLTemplate = `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: {{ .Name }}
-  code: {{ .Name }}
-  name: {{ printf "%q" .Title }}
-  version: 0.1.0
-  description: {{ printf "%q" (printf "%s 插件。" .Title) }}
-  # authors 表示插件发布者或维护者，请由插件开发者显式填写。
-  # authors:
-  #   - name: 维护者名称
-  #     email: 可选联系邮箱
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`
-
 const goModTemplate = `module {{ .Module }}
 
 go 1.27.0
@@ -49,10 +33,11 @@ const readmeTemplate = `# {{ .Title }}
 
 该插件由 ` + "`sparq-tool plugin init`" + ` 生成。
 
-- ` + "`plugin.yaml`" + ` 只保存插件身份、介绍和协议兼容范围。
-- ` + "`metadata.authors`" + ` 表示插件发布者或维护者，由插件开发者填写，不与安装用户绑定。
-{{ if .HasGo }}- ` + "`manifest/manifest.go`" + ` 通过固定的 ` + "`Compose`" + ` 函数组合后端运行方式、共享资源与宿主贡献。
-- ` + "`bootstrap.go`" + ` 提供插件 code，并将实例装配委托给 ` + "`bootstrap`" + `。
+- ` + "`plugin.json`" + ` 只保存插件身份、介绍和协议兼容范围。
+- ` + "`authors`" + ` 表示插件发布者或维护者，每项填写 ` + "`name`" + ` 和可选的 ` + "`email`" + `。插件文档地址可填在 ` + "`docs_url`" + `。
+{{ if .HasGo }}- ` + "`manifest/manifest.go`" + ` 通过固定的 ` + "`Compose`" + ` 函数组合运行配置和业务声明。按需将能力、站点指令和事件分别放入 ` + "`manifest/caps.go`" + `、` + "`manifest/directive.go`" + ` 和 ` + "`manifest/event.go`" + `。
+- ` + "`bootstrap.go`" + ` 嵌入基础清单，提供 Manifest 入口，并将实例装配委托给 ` + "`bootstrap`" + `。
+- ` + "`bootstrap/registry_gen.go`" + ` 由 Tool 根据声明和方法签名生成。修改绑定后运行 ` + "`sparq-tool manifest generate`" + `。
 - ` + "`bootstrap/register.go`" + ` 是插件运行时装配入口。按真实能力在这里构造服务，并注册 Provider 或 Route。
 - ` + "`bootstrap/instance.go`" + ` 保存需要跨生命周期阶段复用的依赖；初始实例只实现协议要求的启动和停止方法。
 {{ end }}{{ if .HasFrontend }}- ` + "`frontend/`" + ` 提供统一的 ` + "`/plugins/{{ .Name }}/`" + ` 管理前端入口。
@@ -60,8 +45,8 @@ const readmeTemplate = `# {{ .Title }}
 ## 校验
 
 ` + "```bash" + `
-sparq-tool manifest validate plugin.yaml
-{{ if .HasGo }}sparq-tool manifest generate plugin.yaml --check
+sparq-tool manifest validate plugin.json
+{{ if .HasGo }}sparq-tool manifest generate plugin.json --check
 go mod tidy
 go test ./...
 {{ end }}{{ if .HasFrontend }}pnpm --dir frontend install
@@ -84,12 +69,21 @@ const bootstrapTemplate = `package {{ .PackageName }}
 
 import (
 	"context"
+	"embed"
 
 	"github.com/zane-xin/sparq-protocol/plugin"
 	"{{ .Module }}/bootstrap"
 )
 
 const PluginCode = "{{ .Name }}"
+
+//go:embed plugin.json{{ if .HasFrontend }} frontend/*.json{{ end }}
+var declarations embed.FS
+
+// Manifest 将嵌入的插件声明与 Go 中声明的运行能力组合为完整清单。
+func Manifest() plugin.Manifest {
+	return plugin.MustCompose(declarations, bootstrap.ComposeManifest)
+}
 
 // Register 将当前插件交给应用生命周期层装配。
 func Register(ctx context.Context, runtime plugin.Runtime) (plugin.Instance, error) {

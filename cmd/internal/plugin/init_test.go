@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
 func TestInitCommandRequiresCode(t *testing.T) {
@@ -37,12 +39,9 @@ func TestInitCommandUsesCodeAsDefaultDirectory(t *testing.T) {
 	if !strings.Contains(output.String(), "验证命令") {
 		t.Fatalf("output = %q, want neutral verification instructions", output.String())
 	}
-	content, err := os.ReadFile(filepath.Join(target, "plugin.yaml"))
-	if err != nil {
-		t.Fatalf("ReadFile plugin.yaml failed: %v", err)
-	}
-	if !strings.Contains(string(content), "code: catalog") {
-		t.Fatalf("plugin.yaml does not contain inferred code: %s", content)
+	declaration, err := manifest.Load(filepath.Join(target, "plugin.json"))
+	if err != nil || declaration.Code != "catalog" {
+		t.Fatalf("新插件的 code = %q，读取错误 %v", declaration.Code, err)
 	}
 	if _, err := os.Stat(filepath.Join(target, "cmd", "catalog", "main.go")); err != nil {
 		t.Fatalf("expected default HTTP entry: %v", err)
@@ -64,7 +63,10 @@ func TestInitCommandPassesCodeAndFlags(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("plugin init failed: %v", err)
 	}
-	assertCommandFileContains(t, target, "plugin.yaml", `name: "内容管理"`)
+	declaration, err := manifest.Load(filepath.Join(target, "plugin.json"))
+	if err != nil || declaration.Name != "内容管理" {
+		t.Fatalf("新插件的 name = %q，读取错误 %v", declaration.Name, err)
+	}
 	assertCommandFileContains(t, target, "go.mod", "module example.com/acme/cms")
 	assertCommandFileContains(t, target, "manifest/manifest.go", "plugin.RuntimeBoth")
 	assertCommandFileContains(t, target, "manifest/manifest.go", "Database: plugin.Required")
@@ -86,7 +88,7 @@ func TestInitCommandRefusesExistingTargetDirectory(t *testing.T) {
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "插件目标目录已存在") {
 		t.Fatalf("expected existing target error, got %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(target, "plugin.yaml")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(target, "plugin.json")); !os.IsNotExist(err) {
 		t.Fatalf("existing target was modified: %v", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-tool/internal/artifact/checksum"
 )
 
@@ -51,7 +52,7 @@ type PluginPackageOptions struct {
 	BackendPath   string
 	FrontendPath  string
 	FrontendOnly  bool
-	// ReferencedFiles 是 plugin.yaml 引用且必须随主清单一起发布的插件内文件。
+	// ReferencedFiles 是需要与 plugin.json 一同发布的声明文件。
 	ReferencedFiles []string
 }
 
@@ -261,8 +262,8 @@ func stagePackage(stagingDir string, sourceDir string, metadata pluginPackageMet
 }
 
 func sourceFileEntries(referencedFiles []string) ([]string, error) {
-	seen := map[string]struct{}{"plugin.yaml": {}}
-	entries := []string{"plugin.yaml"}
+	seen := map[string]struct{}{plugin.MetadataFile: {}}
+	entries := []string{plugin.MetadataFile}
 	references := make([]string, 0, len(referencedFiles))
 	for _, reference := range referencedFiles {
 		cleaned, err := cleanReferencedFile(reference)

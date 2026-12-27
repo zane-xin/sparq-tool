@@ -16,7 +16,6 @@ import (
 
 	"github.com/zane-xin/sparq-protocol/capability"
 	"github.com/zane-xin/sparq-protocol/plugin"
-	"github.com/zane-xin/sparq-protocol/protocol"
 	"github.com/zane-xin/sparq-protocol/site"
 )
 
@@ -373,7 +372,7 @@ func selectorPackage(file *ast.File, sel *ast.SelectorExpr) string {
 	return ""
 }
 
-func generateRegistry(root, module string, base *plugin.Manifest, afterCompose *strings.Builder) (*GoGenerateResult, error) {
+func generateRegistry(root, module, code string) (*GoGenerateResult, error) {
 	path := filepath.Join(root, "bootstrap", "register.go")
 	source, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -408,7 +407,7 @@ func generateRegistry(root, module string, base *plugin.Manifest, afterCompose *
 		return nil, err
 	}
 	imports := map[string]string{"plugin": "github.com/zane-xin/sparq-protocol/plugin"}
-	var handlers, providers, helpers strings.Builder
+	var handlers, providers, helpers, beforeCompose, afterCompose strings.Builder
 	var caps []binding
 	instances, err := instanceProviders(root, constants)
 	if err != nil {
@@ -424,7 +423,7 @@ func generateRegistry(root, module string, base *plugin.Manifest, afterCompose *
 		}
 		if !providersWithData[directive.Provider] {
 			providersWithData[directive.Provider] = true
-			base.Caps = append(base.Caps, plugin.Cap{Name: string(site.DataResolveCapability), Provider: protocol.ProviderID(directive.Provider)})
+			fmt.Fprintf(&beforeCompose, "base.Caps=append(base.Caps, plugin.Cap{Name:%q,Provider:%q})\n", site.DataResolveCapability, directive.Provider)
 		}
 	}
 	var jobRefs, hookRefs, eventRefs strings.Builder
@@ -473,7 +472,7 @@ func generateRegistry(root, module string, base *plugin.Manifest, afterCompose *
 			}
 			switch field {
 			case "HookListeners", "EventListeners":
-				if err := b.compareDefinition(string(base.Code), decls); err != nil {
+				if err := b.compareDefinition(code, decls); err != nil {
 					return nil, err
 				}
 				if field == "HookListeners" {
@@ -504,17 +503,15 @@ func generateRegistry(root, module string, base *plugin.Manifest, afterCompose *
 		bound = append(bound, file)
 	}
 	if jobRefs.Len() > 0 {
-		fmt.Fprintf(afterCompose, "// 按业务方法签名补入有参数的任务，定时投递只允许选择无业务参数任务。\nfor i:=range composed.Jobs{switch composed.Jobs[i].Name{\n%s}}\n", jobRefs.String())
+		fmt.Fprintf(&afterCompose, "// 按业务方法签名补入有参数的任务，定时投递只允许选择无业务参数任务。\nfor i:=range composed.Jobs{switch composed.Jobs[i].Name{\n%s}}\n", jobRefs.String())
 	}
 	for _, refs := range []struct{ field, cases string }{{"HookListeners", hookRefs.String()}, {"EventListeners", eventRefs.String()}} {
 		if refs.cases != "" {
-			fmt.Fprintf(afterCompose, "// 精确监听公开方法接收的契约，供宿主绑定时与定义方核对。\nfor i:=range composed.%[1]s{item:=&composed.%[1]s[i];switch item.Name{\n%[2]s}}\n", refs.field, refs.cases)
+			fmt.Fprintf(&afterCompose, "// 精确监听公开方法接收的契约，供宿主绑定时与定义方核对。\nfor i:=range composed.%[1]s{item:=&composed.%[1]s[i];switch item.Name{\n%[2]s}}\n", refs.field, refs.cases)
 		}
 	}
+	imports["pluginmanifest"] = module + "/manifest"
 	if len(caps) > 0 {
-		if len(used) > 0 {
-			imports["pluginmanifest"] = module + "/manifest"
-		}
 		renderProviders(&providers, caps, imports)
 	}
 	if imports["json"] != "" {
@@ -547,7 +544,18 @@ func decodeAction[T any](ctx context.Context, raw jsontext.Value, call func(cont
 		}
 		fmt.Fprintf(&output, "%s %q\n", alias, imports[name])
 	}
-	output.WriteString(")\n\n// registerGenerated 按清单显式绑定，宿主按实例统一管理解绑。\n")
+	output.WriteString(")\n\n")
+	output.WriteString("// ComposeManifest 将从绑定推导的能力与契约合入插件的业务声明。\n")
+	output.WriteString("func ComposeManifest(base plugin.Manifest) (plugin.Manifest,error){\n")
+	output.WriteString(beforeCompose.String())
+	if afterCompose.Len() == 0 {
+		output.WriteString("return pluginmanifest.Compose(base)\n")
+	} else {
+		output.WriteString("composed,err:=pluginmanifest.Compose(base); if err!=nil{return plugin.Manifest{},err}\n")
+		output.WriteString(afterCompose.String())
+		output.WriteString("return composed,nil\n")
+	}
+	output.WriteString("}\n\n// registerGenerated 按清单显式绑定，宿主按实例统一管理解绑。\n")
 	if len(used) > 0 {
 		output.WriteString("func registerGenerated(runtime plugin.Runtime, providers ...plugin.Provider)error{\n")
 		output.WriteString("for _,p:=range providers{if err:=runtime.Registrar().RegisterProvider(p);err!=nil{return err}}\n")

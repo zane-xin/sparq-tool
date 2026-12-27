@@ -180,7 +180,7 @@ func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) 
 
 func TestCreatePublishPackagesKeepsFrontendBundleForFrontendOnlyPlugin(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 
 	frontendPath := filepath.Join(root, "web-output")
 	if err := os.MkdirAll(frontendPath, 0o755); err != nil {
@@ -312,7 +312,7 @@ func TestPublishCommandExplainsMissingMarketplaceApp(t *testing.T) {
 	}
 	message := err.Error()
 	for _, expected := range []string{
-		`发布插件 "cms" 失败`, `metadata.code 是否为 "cms"`, server.URL,
+		`发布插件 "cms" 失败`, `plugin.json 的 code 是否为 "cms"`, server.URL,
 		`认证 profile "develop"`, "平台管理员", "服务端返回: Application 发布预检失败: 应用不存在",
 	} {
 		if !strings.Contains(message, expected) {
@@ -325,7 +325,7 @@ func TestPublishCommandExplainsLockedVersionSource(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.WriteHeader(http.StatusConflict)
-		_, _ = writer.Write([]byte(`{"code":40900,"message":"该版本已进入校验或审核流程，不能上传新的源码；请提升 plugin.yaml 版本号，审核驳回后可重新提交原版本","data":null}`))
+		_, _ = writer.Write([]byte(`{"code":40900,"message":"该版本已进入校验或审核流程，不能上传新的源码；请提升 plugin.json 版本号，审核驳回后可重新提交原版本","data":null}`))
 	}))
 	defer server.Close()
 
@@ -340,7 +340,7 @@ func TestPublishCommandExplainsLockedVersionSource(t *testing.T) {
 	if err == nil {
 		t.Fatal("publish error = nil, want locked version guidance")
 	}
-	for _, expected := range []string{`插件 "cms" 版本 1.2.3 发布预检失败`, "不能上传新的源码", "提升 plugin.yaml 版本号", "审核驳回后可重新提交原版本"} {
+	for _, expected := range []string{`插件 "cms" 版本 1.2.3 发布预检失败`, "不能上传新的源码", "提升 plugin.json 版本号", "审核驳回后可重新提交原版本"} {
 		if !strings.Contains(err.Error(), expected) {
 			t.Fatalf("error missing %q: %v", expected, err)
 		}
@@ -481,7 +481,7 @@ func TestPreparePublishVersionKeepsManifestBytesAndInvalidatesBuiltManifest(t *t
 		t.Fatal(err)
 	}
 	if !bytes.Equal(current, original) {
-		t.Fatalf("plugin.yaml changed when publishing its current version:\n%s", current)
+		t.Fatalf("plugin.json changed when publishing its current version:\n%s", current)
 	}
 	if _, err := os.Stat(builtManifest); !os.IsNotExist(err) {
 		t.Fatalf("release/manifest.json error = %v, want not exist", err)
@@ -507,13 +507,6 @@ func TestPublishCommandDoesNotChangeVersionWhenPreflightFails(t *testing.T) {
 		t.Fatal("publish error = nil")
 	}
 	assertPluginVersion(t, root, "1.2.3")
-	generated, err := os.ReadFile(filepath.Join(root, manifest.DefaultGeneratedFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(generated), `\"version\":\"1.2.3\"`) {
-		t.Fatalf("manifest_gen.go changed before preflight passed:\n%s", generated)
-	}
 }
 
 func TestPublishCommandChecksAuthenticationBeforeChangingVersion(t *testing.T) {
@@ -559,8 +552,34 @@ func assertPluginVersion(t *testing.T, root string, want string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item.Metadata.Version != want {
-		t.Fatalf("plugin version = %s, want %s", item.Metadata.Version, want)
+	if item.Version != want {
+		t.Fatalf("plugin version = %s, want %s", item.Version, want)
+	}
+}
+
+func TestResolveMixedPluginUsesEmbeddedDeclarations(t *testing.T) {
+	root := createUploadPlugin(t)
+	bootstrap := filepath.Join(root, "bootstrap.go")
+	source, err := os.ReadFile(bootstrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePackageTestFile(t, bootstrap, strings.Replace(string(source), "//go:embed plugin.json", "//go:embed plugin.json frontend/*.json", 1))
+	writePackageTestFile(t, filepath.Join(root, "frontend/manifest.json"), `{
+		"frontend":{"host_api":"v1","runtime_profile":"admin-v1"},
+		"entries":[{"name":"reports","title":"报表","type":"page","sandbox":"iframe","load_mode":"local"}]
+	}`)
+	writePackageTestFile(t, filepath.Join(root, "frontend/artifact.json"), `{"version":"1.2.3","entry":"frontend.mjs","files":{"frontend.mjs":"sha256-root"}}`)
+	writePackageTestFile(t, filepath.Join(root, "frontend/entry-artifact.json"), `{"entry":"assets/reports.js","files":{"assets/reports.js":"sha256-report"}}`)
+
+	complete, err := buildpipeline.ResolveManifest(t.Context(), filepath.Join(root, "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if complete.Code != "cms" || complete.ID != complete.Code || complete.Version != "1.2.3" ||
+		complete.Frontend == nil || complete.Frontend.Artifact == nil || complete.Frontend.Artifact.Entry != "frontend.mjs" ||
+		len(complete.Entries) != 1 || complete.Entries[0].Artifact == nil || complete.Entries[0].Artifact.Entry != "assets/reports.js" {
+		t.Fatalf("嵌入声明与实际导出不一致：%+v", complete)
 	}
 }
 
@@ -574,20 +593,25 @@ func createUploadPlugin(t *testing.T) string {
 	}
 	protocolDir := strings.TrimSpace(string(protocolOutput))
 	files := map[string]string{
-		"plugin.yaml": `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: cms
-  code: cms
-  name: CMS
-  version: 1.2.3
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`,
-		"go.mod": "module example.com/cms\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/Masterminds/semver/v3 v3.4.0 // indirect\n\tgithub.com/zane-xin/sparq-protocol v0.0.0\n)\n\nreplace github.com/zane-xin/sparq-protocol v0.0.0 => " + filepath.ToSlash(protocolDir) + "\n",
+		"plugin.json": `{"code":"cms","name":"CMS","version":"1.2.3","protocol":{"range":">=0.1.0 <0.2.0"}}`,
+		"go.mod":      "module example.com/cms\n\ngo 1.27.0\n\nrequire (\n\tgithub.com/Masterminds/semver/v3 v3.4.0 // indirect\n\tgithub.com/zane-xin/sparq-protocol v0.0.0\n)\n\nreplace github.com/zane-xin/sparq-protocol v0.0.0 => " + filepath.ToSlash(protocolDir) + "\n",
 		"go.sum": "github.com/Masterminds/semver/v3 v3.4.0 h1:Zog+i5UMtVoCU8oKka5P7i9q9HgrJeGzI9SA1Xbatp0=\n" +
 			"github.com/Masterminds/semver/v3 v3.4.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=\n",
-		"bootstrap.go": "package cms\n",
+		"bootstrap.go": `package cms
+
+import (
+	"embed"
+	"example.com/cms/manifest"
+	"github.com/zane-xin/sparq-protocol/plugin"
+)
+
+//go:embed plugin.json
+var declarations embed.FS
+
+func Manifest() plugin.Manifest {
+	return plugin.MustCompose(declarations, manifest.Compose)
+}
+`,
 		"manifest/manifest.go": `package manifest
  import "github.com/zane-xin/sparq-protocol/plugin"
  func Compose(base plugin.Manifest)(plugin.Manifest,error){base.Runtime=plugin.RuntimeLocal;return base,nil}`,
@@ -601,19 +625,12 @@ sparq:
 			t.Fatal(err)
 		}
 	}
-	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := manifest.WriteGo(generated); err != nil {
-		t.Fatal(err)
-	}
 	return root
 }
 
 func TestFrontendPublishVersionWithoutGoFiles(t *testing.T) {
 	root := t.TempDir()
-	writePackageTestFile(t, filepath.Join(root, "plugin.yaml"), packageTestManifest)
+	writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
 	writePackageTestFile(t, filepath.Join(root, "frontend/manifest.json"), `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`)
 	writePackageTestFile(t, filepath.Join(root, "frontend/package.json"), `{"version":"0.1.0"}`)
 	writePackageTestFile(t, filepath.Join(root, "frontend/src/frontend.ts"), "export default {}")

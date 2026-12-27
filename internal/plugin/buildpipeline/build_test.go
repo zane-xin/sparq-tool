@@ -14,7 +14,7 @@ import (
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
-// 测试替身模拟已执行 Compose 的导出结果，避免把基础 YAML 当作完整清单。
+// 测试替身模拟已执行 Compose 的导出结果，避免把 plugin.json 当作完整清单。
 func build(ctx context.Context, options Options, run commandRunner) (Result, error) {
 	return buildWithRunners(ctx, options, run, func(_ context.Context, root string) ([]byte, error) {
 		path := filepath.Join(root, manifest.DefaultFileName)
@@ -22,12 +22,9 @@ func build(ctx context.Context, options Options, run commandRunner) (Result, err
 		if err != nil {
 			return nil, err
 		}
-		out, err := base.ProtocolManifest()
-		if err != nil {
-			return nil, err
-		}
+		out := base.ProtocolManifest()
 		out.Runtime = protocolplugin.RuntimeLocal
-		if err := manifest.MergeFrontendArtifacts(&out, path, ""); err != nil {
+		if err := manifest.MergeFrontendArtifacts(&out, path); err != nil {
 			return nil, err
 		}
 		return json.Marshal(out)
@@ -291,18 +288,40 @@ func TestResolveManifestUsesExportedLifecycleDeclaration(t *testing.T) {
 	}
 }
 
-func TestResolveManifestAcceptsNonDefaultManifestPath(t *testing.T) {
-	root := createPlugin(t, false, true)
-	manifestPath := filepath.Join(root, "plugin.dev.yaml")
-	if err := os.Rename(filepath.Join(root, manifest.DefaultFileName), manifestPath); err != nil {
-		t.Fatal(err)
-	}
-	complete, err := ResolveManifest(context.Background(), manifestPath)
+func TestResolveManifestRejectsMissingEmbeddedEntryArtifact(t *testing.T) {
+	root := createPlugin(t, true, true)
+	writeFile(t, root, "frontend/manifest.json", `{
+		"frontend":{"host_api":"v1","runtime_profile":"admin-v1"},
+		"entries":[{"name":"reports","title":"报表","type":"page","sandbox":"iframe","load_mode":"local"}]
+	}`)
+	writeFile(t, root, "frontend/entry-artifact.json", `{"entry":"assets/reports.js","files":{"assets/reports.js":"sha256-report"}}`)
+	path := filepath.Join(root, "plugin.json")
+	declaration, err := manifest.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if complete.Code != "demo" || complete.Version != "1.0.0" {
-		t.Fatalf("resolved identity = %s@%s", complete.Code, complete.Version)
+	exported := declaration.ProtocolManifest()
+	exported.Runtime = protocolplugin.RuntimeLocal
+	payload, err := json.Marshal(exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolveManifest(t.Context(), root, path, declaration, func(context.Context, string) ([]byte, error) {
+		return payload, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "导出的前端声明") {
+		t.Fatalf("Runner 缺少本地入口产物时应拒绝发布，得到 %v", err)
+	}
+}
+
+func TestResolveManifestRejectsNonDefaultManifestPath(t *testing.T) {
+	root := createPlugin(t, false, true)
+	manifestPath := filepath.Join(root, "plugin.dev.json")
+	if err := os.Rename(filepath.Join(root, manifest.DefaultFileName), manifestPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveManifest(t.Context(), manifestPath); err == nil || !strings.Contains(err.Error(), "plugin.json") {
+		t.Fatalf("非标准主清单文件名应被拒绝，得到 %v", err)
 	}
 }
 
@@ -366,16 +385,7 @@ func TestLimitedBufferRecordsOutputLimit(t *testing.T) {
 func createPlugin(t *testing.T, withGo, withFrontend bool) string {
 	t.Helper()
 	root := t.TempDir()
-	writeFile(t, root, "plugin.yaml", `apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: demo
-  code: demo
-  name: Demo
-  version: 1.0.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`)
+	writeFile(t, root, "plugin.json", `{"code":"demo","name":"Demo","version":"1.0.0","protocol":{"range":">=0.1.0 <0.2.0"}}`)
 	if withGo {
 		writeFile(t, root, "bootstrap.go", "package demo\n")
 		writeFile(t, root, "manifest/manifest.go", `package manifest
@@ -387,16 +397,6 @@ sparq:
 	if withFrontend {
 		writeFile(t, root, "frontend/manifest.json", `{"frontend":{"host_api":"v1","runtime_profile":"admin-v1"}}`)
 		writeFile(t, filepath.Join(root, "frontend"), "package.json", `{"version":"1.0.0","scripts":{"build":"vite build"}}`)
-	}
-	if !withGo {
-		return root
-	}
-	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: filepath.Join(root, "plugin.yaml")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := manifest.WriteGo(generated); err != nil {
-		t.Fatal(err)
 	}
 	return root
 }

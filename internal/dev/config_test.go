@@ -30,7 +30,7 @@ app:
   timeout: 20s
 plugin:
   id: cms
-  manifest: plugin.yaml
+  manifest: plugin.json
   endpoint: http://127.0.0.1:19091
   command: go run ./cmd/cms
   cwd: .
@@ -92,6 +92,9 @@ func TestNewPlanAppliesReloadDefaults(t *testing.T) {
 			Reload: ReloadConfig{Enabled: true},
 		},
 	}, Options{})
+	if plan.ManifestPath != filepath.Join(baseDir, "plugin.json") {
+		t.Fatalf("默认插件清单路径 = %q", plan.ManifestPath)
+	}
 	if len(plan.ReloadPaths) != 1 || plan.ReloadPaths[0] != pluginDir {
 		t.Fatalf("reload paths = %#v", plan.ReloadPaths)
 	}
@@ -142,10 +145,10 @@ func TestNewPlanResolvesPathsAndDefaults(t *testing.T) {
 		App:     AppConfig{Endpoint: "http://127.0.0.1:19090"},
 		Plugin: PluginConfig{
 			ID: "cms", Endpoint: "http://127.0.0.1:19091", Command: "go run ./cmd/cms",
-			CWD: "plugin", Manifest: "plugin/plugin.yaml", Secret: "0123456789abcdef0123456789abcdef",
+			CWD: "plugin", Manifest: "plugin/plugin.json", Secret: "0123456789abcdef0123456789abcdef",
 		},
 	}, Options{})
-	if plan.PluginCWD != filepath.Join(baseDir, "plugin") || plan.ManifestPath != filepath.Join(baseDir, "plugin", "plugin.yaml") {
+	if plan.PluginCWD != filepath.Join(baseDir, "plugin") || plan.ManifestPath != filepath.Join(baseDir, "plugin", "plugin.json") {
 		t.Fatalf("unexpected resolved paths: %+v", plan)
 	}
 	if plan.AppHealthPath != "/__readyz__" || plan.PluginHealthPath != "/healthz" {
@@ -171,7 +174,7 @@ func TestPlanRejectsInvalidTimeoutAndRequiresManifest(t *testing.T) {
 		PluginEndpoint:   "http://127.0.0.1:19091",
 		PluginCommand:    "go run ./cmd/cms",
 		PluginSecret:     "0123456789abcdef0123456789abcdef",
-		ManifestPath:     filepath.Join(t.TempDir(), "missing.yaml"),
+		ManifestPath:     filepath.Join(t.TempDir(), "missing.json"),
 		AppHealthPath:    "/__readyz__",
 		PluginHealthPath: "/healthz",
 		AppTimeout:       newDuration("not-a-duration", time.Second),
@@ -531,17 +534,8 @@ func TestRegisterDevFrontendRejectsUnexpectedStatus(t *testing.T) {
 
 func writeTestManifest(t *testing.T, pluginID string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "plugin.yaml")
-	content := fmt.Sprintf(`apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: %s
-  code: %s
-  name: Test Plugin
-  version: 1.0.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`, pluginID, pluginID)
+	path := filepath.Join(t.TempDir(), "plugin.json")
+	content := fmt.Sprintf(`{"code":%q,"name":"Test Plugin","version":"1.0.0","protocol":{"range":">=0.1.0 <0.2.0"}}`, pluginID)
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -550,21 +544,8 @@ sparq:
 
 func writeComposedTestManifest(t *testing.T, pluginID string) string {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "plugin.yaml")
-	content := fmt.Sprintf(`apiVersion: sparq.io/v1
-kind: Plugin
-metadata:
-  id: %s
-  code: %s
-  name: Test Plugin
-  version: 1.0.0
-sparq:
-  protocol: ">=0.1.0 <0.2.0"
-`, pluginID, pluginID)
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeTestManifest(t, pluginID)
+	dir := filepath.Dir(path)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+pluginID+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

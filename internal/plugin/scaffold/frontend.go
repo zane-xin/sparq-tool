@@ -46,11 +46,11 @@ func initFrontend(options frontendOptions) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("读取插件清单 %s 失败: %w", pluginManifestPath, err)
 	}
-	if pluginManifest.Metadata.Code != options.name {
+	if pluginManifest.Code != options.name {
 		return "", fmt.Errorf(
-			"插件清单 %s 的 metadata.code 为 %q，与前端名称 %q 不一致",
+			"插件清单 %s 的 code 为 %q，与前端名称 %q 不一致",
 			pluginManifestPath,
-			pluginManifest.Metadata.Code,
+			pluginManifest.Code,
 			options.name,
 		)
 	}
@@ -64,7 +64,17 @@ func initFrontend(options frontendOptions) (string, error) {
 	data := frontendTemplateData{
 		Name: options.name,
 	}
-	files := map[string]string{
+	for relative, body := range frontendFiles() {
+		path := filepath.Join(target, relative)
+		if err := writeFrontendTemplate(path, body, data); err != nil {
+			return "", err
+		}
+	}
+	return target, nil
+}
+
+func frontendFiles() map[string]string {
+	return map[string]string{
 		"manifest.json": `{
     "frontend": {
         "host_api": "v1",
@@ -85,13 +95,6 @@ func initFrontend(options frontendOptions) (string, error) {
 		filepath.Join("src", "bootstrap.ts"): frontendBootstrapTemplate,
 		filepath.Join("src", "style.scss"):   frontendStyleTemplate,
 	}
-	for relative, body := range files {
-		path := filepath.Join(target, relative)
-		if err := writeFrontendTemplate(path, body, data); err != nil {
-			return "", err
-		}
-	}
-	return target, nil
 }
 
 func directoryNotEmpty(path string) (bool, error) {

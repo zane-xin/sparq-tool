@@ -17,10 +17,10 @@ app:
   timeout: 60s
 
 plugin:
-  # 插件 code；必须与 plugin.yaml 的 metadata.code 一致。
+  # 插件 code；必须与 plugin.json 的 code 一致。
   id: your-plugin-code
   # 插件 Manifest 路径。
-  manifest: plugin.yaml
+  manifest: plugin.json
   # Remote 插件对宿主公开的访问地址。
   endpoint: http://127.0.0.1:19091
   # 插件后端启动命令；将 your-plugin-code 替换为实际 code。

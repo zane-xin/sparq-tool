@@ -80,7 +80,7 @@ type commandRunner func(context.Context, string, string, ...string) ([]byte, err
 type manifestExporter func(context.Context, string) ([]byte, error)
 
 func Build(ctx context.Context, options Options) (Result, error) {
-	result, err := buildWithRunners(ctx, options, runCommand, runGeneratedManifestCommand)
+	result, err := buildWithRunners(ctx, options, runCommand, runManifestCommand)
 	if err != nil {
 		return Result{}, err
 	}
@@ -122,10 +122,10 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 	}
 	frontendEnabled := enabled(settings.Frontend.Enabled, regularFile(filepath.Join(frontendRoot, "package.json")))
 	if target == TargetGo && !goEnabled {
-		return Result{}, fmt.Errorf("插件 %s 未启用 Go 构建阶段", item.Metadata.Code)
+		return Result{}, fmt.Errorf("插件 %s 未启用 Go 构建阶段", item.Code)
 	}
 	if target == TargetFrontend && !frontendEnabled {
-		return Result{}, fmt.Errorf("插件 %s 未启用前端构建阶段", item.Metadata.Code)
+		return Result{}, fmt.Errorf("插件 %s 未启用前端构建阶段", item.Code)
 	}
 	if err := invalidateBuiltManifest(root); err != nil {
 		return Result{}, err
@@ -139,18 +139,21 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 		}
 	}
 	if !regularFile(filepath.Join(root, "go.mod")) && (!frontendEnabled || !item.HasFrontend()) {
-		return Result{}, fmt.Errorf("插件 %s 缺少可构建的 Go 或前端声明", item.Metadata.Code)
+		return Result{}, fmt.Errorf("插件 %s 缺少可构建的 Go 或前端声明", item.Code)
 	}
 	if target == TargetAll && item.HasFrontend() && !result.FrontendBuilt {
-		return Result{}, fmt.Errorf("插件 %s 缺少本次前端构建产物", item.Metadata.Code)
+		return Result{}, fmt.Errorf("插件 %s 缺少本次前端构建产物", item.Code)
 	}
 	if regularFile(filepath.Join(root, "go.mod")) {
-		generated, err := generateManifest(root, target == TargetAll)
+		generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{
+			ManifestPath:             filepath.Join(root, manifest.DefaultFileName),
+			RequireFrontendArtifacts: target == TargetAll,
+		})
 		if err != nil {
 			return Result{}, err
 		}
 		if err := manifest.WriteGo(generated); err != nil {
-			return Result{}, fmt.Errorf("写入插件 Manifest 生成文件失败: %w", err)
+			return Result{}, fmt.Errorf("写入插件注册绑定失败: %w", err)
 		}
 		if err := manifest.CheckGo(generated); err != nil {
 			return Result{}, err
@@ -160,16 +163,14 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 		return result, nil
 	}
 	if goEnabled && (target == TargetAll || target == TargetGo) {
-		result, err = buildGo(ctx, root, item.Metadata.Code, settings.Go, run, result)
+		result, err = buildGo(ctx, root, item.Code, settings.Go, run, result)
 		if err != nil {
 			return Result{}, err
 		}
 	}
 	if target == TargetGo && item.HasFrontend() {
-		if export != nil {
-			if _, err := ResolveManifest(ctx, filepath.Join(root, manifest.DefaultFileName)); err != nil {
-				return Result{}, err
-			}
+		if _, err := resolveManifest(ctx, root, filepath.Join(root, manifest.DefaultFileName), item, export); err != nil {
+			return Result{}, err
 		}
 		return result, nil
 	}
@@ -185,13 +186,6 @@ func buildWithRunners(ctx context.Context, options Options, run commandRunner, e
 	}
 	result.ManifestPath = manifestPath
 	return result, nil
-}
-
-func generateManifest(root string, requireFrontendArtifacts bool) (manifest.GoGenerateResult, error) {
-	return manifest.GenerateGo(manifest.GoGenerateOptions{
-		ManifestPath:             filepath.Join(root, manifest.DefaultFileName),
-		RequireFrontendArtifacts: requireFrontendArtifacts,
-	})
 }
 
 // ResolveManifest 导出并校验插件运行时使用的完整 Manifest，但不写入发布目录。
@@ -214,55 +208,30 @@ func ResolveManifest(ctx context.Context, manifestPath string) (protocolplugin.M
 			return protocolplugin.Manifest{}, err
 		}
 	}
-	return resolveManifest(ctx, root, manifestPath, item, runGeneratedManifestCommand)
+	return resolveManifest(ctx, root, manifestPath, item, runManifestCommand)
 }
 
 func resolveManifest(ctx context.Context, root, manifestPath string, item manifest.Manifest, export manifestExporter) (protocolplugin.Manifest, error) {
+	expected := item.ProtocolManifest()
+	if err := manifest.MergeFrontendArtifacts(&expected, manifestPath); err != nil {
+		return protocolplugin.Manifest{}, fmt.Errorf("合并插件前端 artifact 失败: %w", err)
+	}
 
-	var payload []byte
-	var err error
-	if export != nil && regularFile(filepath.Join(root, "go.mod")) {
-		payload, err = export(ctx, root)
-		if err != nil {
-			return protocolplugin.Manifest{}, err
-		}
-	} else {
-		protocolManifest, protocolErr := item.ProtocolManifest()
-		if protocolErr != nil {
-			return protocolplugin.Manifest{}, fmt.Errorf("转换插件基础 Manifest 失败: %w", protocolErr)
-		}
-		if err := manifest.MergeFrontendArtifacts(&protocolManifest, manifestPath, ""); err != nil {
-			return protocolplugin.Manifest{}, fmt.Errorf("合并插件前端 artifact 失败: %w", err)
-		}
-		if err := manifest.MergeFrontendEntryArtifact(&protocolManifest, manifestPath); err != nil {
-			return protocolplugin.Manifest{}, fmt.Errorf("合并插件 frontend entry artifact 失败: %w", err)
-		}
-		payload, err = json.Marshal(protocolManifest, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true), jsontext.ReorderRawObjects(true))
-		if err != nil {
-			return protocolplugin.Manifest{}, fmt.Errorf("编码插件基础 Manifest 失败: %w", err)
-		}
-	}
+	// 纯前端直接发布磁盘声明。Go 插件须与编译时嵌入的前端一致，
+	// 不能用磁盘产物补写导出结果，否则会掩盖 Runner 漏嵌入的入口。
 	var complete protocolplugin.Manifest
-	if err := json.Unmarshal(payload, &complete); err != nil {
-		return protocolplugin.Manifest{}, fmt.Errorf("解析插件完整 Manifest 输出失败: %w", err)
-	}
-	if err := manifest.MergeFrontendEntryArtifact(&complete, manifestPath); err != nil {
-		return protocolplugin.Manifest{}, fmt.Errorf("合并插件 frontend entry artifact 失败: %w", err)
-	}
-	// 前端唯一来源为 frontend/manifest.json 及本次构建产物。Go 组合只能引用入口，不能覆盖它。
-	if regularFile(filepath.Join(root, "go.mod")) {
-		expected, err := item.ProtocolManifest()
+	if !regularFile(filepath.Join(root, "go.mod")) {
+		complete = expected
+	} else {
+		payload, err := export(ctx, root)
 		if err != nil {
 			return protocolplugin.Manifest{}, err
 		}
-		if err := manifest.MergeFrontendArtifacts(&expected, manifestPath, ""); err != nil {
-			return protocolplugin.Manifest{}, err
-		}
-		if err := manifest.MergeFrontendEntryArtifact(&expected, manifestPath); err != nil {
-			return protocolplugin.Manifest{}, err
+		if err := json.Unmarshal(payload, &complete); err != nil {
+			return protocolplugin.Manifest{}, fmt.Errorf("解析插件完整 Manifest 输出失败: %w", err)
 		}
 		frontend := func(v protocolplugin.Manifest) ([]byte, error) {
-			return json.Marshal(protocolplugin.Manifest{Frontend: v.Frontend, Entries: v.Entries, Capabilities: v.Capabilities}, json.Deterministic(true))
+			return json.Marshal(protocolplugin.FrontendDeclaration{Frontend: v.Frontend, Entries: v.Entries, Capabilities: v.Capabilities}, json.Deterministic(true))
 		}
 		want, err := frontend(expected)
 		if err != nil {
@@ -273,10 +242,10 @@ func resolveManifest(ctx context.Context, root, manifestPath string, item manife
 			return protocolplugin.Manifest{}, err
 		}
 		if !bytes.Equal(got, want) {
-			return protocolplugin.Manifest{}, fmt.Errorf("插件 %s 的 Compose 改写了前端声明，请只在 %s 维护前端", item.Metadata.Code, manifest.FrontendFileName)
+			return protocolplugin.Manifest{}, fmt.Errorf("插件 %s 导出的前端声明与 %s 或构建产物不一致，请检查嵌入文件及 Compose", item.Code, manifest.FrontendFileName)
 		}
 		if complete.Runtime == "" {
-			return protocolplugin.Manifest{}, fmt.Errorf("Go 插件 %s 需要声明后端运行方式", item.Metadata.Code)
+			return protocolplugin.Manifest{}, fmt.Errorf("Go 插件 %s 需要声明后端运行方式", item.Code)
 		}
 	}
 	if err := requireSharedFrontendEntryArtifacts(complete); err != nil {
@@ -285,13 +254,13 @@ func resolveManifest(ctx context.Context, root, manifestPath string, item manife
 	if err := protocolplugin.ValidateManifest(complete); err != nil {
 		return protocolplugin.Manifest{}, fmt.Errorf("校验插件完整 Manifest 失败: %w", err)
 	}
-	if string(complete.Code) != item.Metadata.Code || complete.Version != item.Metadata.Version || complete.Protocol.Range != item.Sparq.Protocol {
-		return protocolplugin.Manifest{}, fmt.Errorf("完整 Manifest 身份不一致: 得到 %s@%s，主清单要求 %s@%s", complete.Code, complete.Version, item.Metadata.Code, item.Metadata.Version)
+	if string(complete.Code) != item.Code || complete.Version != item.Version || complete.Protocol.Range != item.Protocol.Range {
+		return protocolplugin.Manifest{}, fmt.Errorf("完整 Manifest 身份不一致: 得到 %s@%s，主清单要求 %s@%s", complete.Code, complete.Version, item.Code, item.Version)
 	}
 	if err := manifest.ValidateOperations(root, complete); err != nil {
 		return protocolplugin.Manifest{}, err
 	}
-	if complete.Runtime != "" && filepath.Base(manifestPath) == manifest.DefaultFileName {
+	if complete.Runtime != "" {
 		if err := localplugins.SaveIndex(root, complete.Runtime); err != nil {
 			return protocolplugin.Manifest{}, err
 		}
@@ -329,7 +298,7 @@ func requireSharedFrontendEntryArtifacts(value protocolplugin.Manifest) error {
 	return nil
 }
 
-func runGeneratedManifestCommand(ctx context.Context, root string) ([]byte, error) {
+func runManifestCommand(ctx context.Context, root string) ([]byte, error) {
 	modulePath, err := readModulePath(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return nil, err

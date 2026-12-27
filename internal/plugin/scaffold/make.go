@@ -178,7 +178,7 @@ func Make(opts MakeOptions) (err error) {
 		}
 		opts.Target = definitions[field][0].Name
 	}
-	field, entry, relative, body, err := opts.sources(module, item.Metadata.Code)
+	field, entry, relative, body, err := opts.sources(module, item.Code)
 	if err != nil {
 		return err
 	}
@@ -253,7 +253,7 @@ func Make(opts MakeOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	if generated.Registry == nil {
+	if generated.Output == "" {
 		return fmt.Errorf("bootstrap/register.go 未接入 registerGenerated(runtime, declaration)，请先接入生成绑定")
 	}
 	if err := manifest.WriteGo(generated); err != nil {
@@ -268,7 +268,11 @@ func Make(opts MakeOptions) (err error) {
 // 只在脚手架约定的切片末尾追加。找不到唯一组合位置时拒绝修改，避免破坏手写控制流。
 func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 	changes := map[string][]byte{}
-	path := filepath.Join(root, "manifest", strings.ToLower(wordBoundary.ReplaceAllString(field, "${1}_${2}"))+".go")
+	name := strings.ToLower(wordBoundary.ReplaceAllString(field, "${1}_${2}"))
+	if field == "Events" {
+		name = "event"
+	}
+	path := filepath.Join(root, "manifest", name+".go")
 	src, err := os.ReadFile(path)
 	if err == nil {
 		fset := token.NewFileSet()
@@ -333,6 +337,9 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 			found := false
 			conflict := false
 			ast.Inspect(stmt, func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok && appliesMenusTo(call, param) {
+					found = true
+				}
 				if selector, ok := node.(*ast.SelectorExpr); ok {
 					if selector.Sel.Name == "ValidateManifest" {
 						found = true
@@ -359,4 +366,27 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 	}
 	changes[compose] = []byte(string(src[:offset]) + fmt.Sprintf("%s.%s = append(%s.%s,%s...)\n", param, field, param, field, field) + string(src[offset:]))
 	return changes, nil
+}
+
+// Menus().ApplyTo(&base) 合入菜单时会校验整份清单。只识别指向 Compose 参数的调用，
+// 避免把其他对象的 ApplyTo 当作新声明的插入位置。
+func appliesMenusTo(call *ast.CallExpr, param string) bool {
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || method.Sel.Name != "ApplyTo" || len(call.Args) != 1 {
+		return false
+	}
+	receiver, ok := method.X.(*ast.CallExpr)
+	if !ok || len(receiver.Args) != 0 {
+		return false
+	}
+	menus, ok := receiver.Fun.(*ast.Ident)
+	if !ok || menus.Name != "Menus" {
+		return false
+	}
+	address, ok := call.Args[0].(*ast.UnaryExpr)
+	if !ok || address.Op != token.AND {
+		return false
+	}
+	target, ok := address.X.(*ast.Ident)
+	return ok && target.Name == param
 }

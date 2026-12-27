@@ -122,7 +122,7 @@ func Fingerprint(sourceDir string) (FingerprintResult, error) {
 	if err != nil {
 		return FingerprintResult{}, err
 	}
-	if files == 0 || item.Metadata.Code == "" {
+	if files == 0 || item.Code == "" {
 		return FingerprintResult{}, fmt.Errorf("插件源码输入为空")
 	}
 	return FingerprintResult{SHA256: hex.EncodeToString(hash.Sum(nil)), FileCount: files}, nil
@@ -142,7 +142,7 @@ func writeFingerprintValue(writer io.Writer, value []byte) error {
 }
 
 func generatedBuildInput(relative string) bool {
-	return relative == manifest.DefaultGeneratedFileName || (strings.HasPrefix(relative, "app/") || strings.HasPrefix(relative, "bootstrap/")) && strings.HasSuffix(relative, "/registry_gen.go") || relative == "frontend/entry-artifact.json" || relative == "frontend/artifact.json"
+	return (strings.HasPrefix(relative, "app/") || strings.HasPrefix(relative, "bootstrap/")) && strings.HasSuffix(relative, "/registry_gen.go") || relative == "frontend/entry-artifact.json" || relative == "frontend/artifact.json"
 }
 
 // Create 校验插件清单并创建安全、确定性的 tar.gz 源码包。
@@ -155,7 +155,7 @@ func Create(options Options) (Result, error) {
 	if _, statErr := os.Lstat(filepath.Join(root, "go.mod")); statErr == nil {
 		generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{ManifestPath: manifestPath})
 		if err != nil {
-			return Result{}, fmt.Errorf("生成插件 Manifest 校验内容失败: %w", err)
+			return Result{}, fmt.Errorf("生成插件注册绑定校验内容失败: %w", err)
 		}
 		if err := manifest.CheckGo(generated); err != nil {
 			return Result{}, err
@@ -186,7 +186,7 @@ func Create(options Options) (Result, error) {
 	if err := os.MkdirAll(outputDir, 0o700); err != nil {
 		return Result{}, fmt.Errorf("创建源码包输出目录失败: %w", err)
 	}
-	archivePath := filepath.Join(outputDir, item.Metadata.Code+"-"+item.Metadata.Version+"-source.tar.gz")
+	archivePath := filepath.Join(outputDir, item.Code+"-"+item.Version+"-source.tar.gz")
 	file, err := os.OpenFile(archivePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return Result{}, fmt.Errorf("创建源码包 %s 失败: %w", archivePath, err)
@@ -204,7 +204,7 @@ func Create(options Options) (Result, error) {
 	gzipWriter := gzip.NewWriter(limited)
 	gzipWriter.Header.ModTime = time.Unix(0, 0)
 	tarWriter := tar.NewWriter(gzipWriter)
-	fileCount, err := writeTree(tarWriter, root, item.Metadata.Code, ignore, options.Calls)
+	fileCount, err := writeTree(tarWriter, root, item.Code, ignore, options.Calls)
 	if err != nil {
 		_ = tarWriter.Close()
 		_ = gzipWriter.Close()
@@ -226,8 +226,8 @@ func Create(options Options) (Result, error) {
 	success = true
 	return Result{
 		ArchivePath: archivePath,
-		Code:        item.Metadata.Code,
-		Version:     item.Metadata.Version,
+		Code:        item.Code,
+		Version:     item.Version,
 		SHA256:      hex.EncodeToString(hash.Sum(nil)),
 		SizeBytes:   limited.written,
 		FileCount:   fileCount,

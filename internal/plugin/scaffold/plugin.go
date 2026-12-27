@@ -2,6 +2,8 @@ package scaffold
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"go/format"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"text/template"
 
 	"github.com/zane-xin/sparq-protocol/plugin"
+	"github.com/zane-xin/sparq-protocol/protocol"
 	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
@@ -138,13 +141,24 @@ func initPlugin(options pluginOptions) (string, error) {
 		seen[phase] = true
 		data.Operations = append(data.Operations, manifest.MethodName(phase))
 	}
+	metadata, err := json.Marshal(plugin.PackageMetadata{
+		Code:        name,
+		Name:        title,
+		Version:     "0.1.0",
+		Description: title + " 插件。",
+		Protocol:    protocol.CompatibleWithV01(),
+	}, jsontext.WithIndent("  "))
+	if err != nil {
+		return "", fmt.Errorf("编码插件 %s 的基础清单失败: %w", name, err)
+	}
 	files := pluginFiles(data)
+	files[manifest.DefaultFileName] = string(metadata) + "\n"
 	if err := validatePluginTargets(target, files, data.HasFrontend); err != nil {
 		return "", err
 	}
 	for relative, body := range files {
 		path := filepath.Join(target, relative)
-		if relative == DevExampleFileName && data.HasGo {
+		if relative == manifest.DefaultFileName || (relative == DevExampleFileName && data.HasGo) {
 			err = writeStaticFile(path, body)
 		} else {
 			err = writeTemplate(path, body, data)
@@ -163,7 +177,6 @@ func initPlugin(options pluginOptions) (string, error) {
 	}
 	generated, err := manifest.GenerateGo(manifest.GoGenerateOptions{
 		ManifestPath: filepath.Join(target, manifest.DefaultFileName),
-		PackageName:  data.PackageName,
 	})
 	if err != nil {
 		return "", err
@@ -202,12 +215,13 @@ func pluginTarget(configured string) (string, error) {
 func pluginFiles(data pluginTemplateData) map[string]string {
 	if !data.HasGo {
 		return map[string]string{
-			"plugin.yaml": pluginYAMLTemplate, ".sparqignore": sourceIgnoreTemplate,
-			"README.md": readmeTemplate, "sparq.build.yaml": frontendBuildConfigTemplate, DevExampleFileName: frontendDevExample,
+			".sparqignore":     sourceIgnoreTemplate,
+			"README.md":        readmeTemplate,
+			"sparq.build.yaml": frontendBuildConfigTemplate,
+			DevExampleFileName: frontendDevExample,
 		}
 	}
 	files := map[string]string{
-		"plugin.yaml":  pluginYAMLTemplate,
 		".gitignore":   "/.cache/sparq/\n/release/\n/frontend/node_modules/\n/frontend/dist/\n",
 		".sparqignore": sourceIgnoreTemplate,
 		"go.mod":       goModTemplate,
@@ -243,11 +257,6 @@ func validatePluginTargets(target string, files map[string]string, hasFrontend b
 		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("检查初始化文件 %s 失败: %w", path, err)
 		}
-	}
-	if _, err := os.Lstat(filepath.Join(target, manifest.DefaultGeneratedFileName)); err == nil {
-		return fmt.Errorf("初始化文件已存在，不会覆盖: %s", filepath.Join(target, manifest.DefaultGeneratedFileName))
-	} else if !os.IsNotExist(err) {
-		return err
 	}
 	if _, err := os.Lstat(filepath.Join(target, "frontend")); hasFrontend && err == nil {
 		return fmt.Errorf("前端目录已存在，不会覆盖: %s", filepath.Join(target, "frontend"))

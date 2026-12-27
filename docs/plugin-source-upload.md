@@ -19,18 +19,15 @@
 sparq-tool plugin publish [path]
 ```
 
-命令执行前需要通过 `sparq-tool auth login` 登录 Sparq Cloud。登录态保存在用户级认证 Profile 中，不写入插件目录。`[path]` 默认为当前目录，必须包含有效的 `plugin.yaml` 和 Go module。命令在修改版本和构建前检查 Profile；登录态缺失或过期时不会改动插件目录。
+先通过 `sparq-tool auth login` 登录 Sparq Cloud。登录态保存在用户级认证 Profile 中。`[path]` 默认为当前目录，必须包含有效的 `plugin.json`。纯前端插件无需 Go 模块。
 
-命令按以下顺序执行：
-
-1. 确定本次发布版本，写回 `plugin.yaml` 并重新生成 `manifest_gen.go`。
-2. 执行完整 `plugin build`，生成并校验 `release/manifest.json`。
-3. 纯前端插件生成一个 `frontend_bundle`；包含 Remote Runner 的插件按六个平台分别生成同时包含 Runner 与 `frontend/` 构建产物的 `managed_remote` 组合包。
+1. 检查 Profile，保存目标版本和本地恢复状态。平台预检通过且版本有变化时，更新 `plugin.json` 的 `version`。
+2. 清理旧的构建清单，按需更新 Go 注册绑定。未命中候选缓存时执行完整构建，生成并校验 `release/manifest.json`。
+3. 准备候选包。纯前端生成一个 `frontend_bundle`，Remote Runner 与前端一同交付时为六个平台生成 `managed_remote`。当前纯 Go Remote 插件会因缺少前端产物而无法发布。没有前端和 Remote Runner 时生成一个 `plugin_package`。
 4. 生成临时 `tar.gz` 审核源码包并计算 SHA-256。
-5. 上传审核源码包并取得 `source_upload_id` 和平台记录的源码 SHA-256。
-6. 逐个上传第 3 步的 package v1 候选包，并绑定同一源码上传记录和源码摘要。
-候选包使用确定性归档元数据；源码、Manifest 和构建产物未变化时，重复执行发布会得到相同的候选包 SHA-256，从而复用平台幂等结果。
-7. 调用 finalize 原子核对并冻结源码与候选清单，使版本从 `validating` 进入 `review_pending`。
+5. 上传源码包并取得 `source_upload_id` 和平台记录的源码 SHA-256。
+6. 逐个上传第 3 步的候选包，绑定同一源码上传记录和源码摘要。
+7. 调用 finalize 核对并冻结源码与候选清单，使版本从 `validating` 进入 `review_pending`。
 8. 返回源码上传记录、候选 Artifact 数量，以及每个候选包的 ID、目标平台、摘要、校验状态和信任决策。
 
 上传完成后，CLI 会核对平台登记的源码版本、源码 SHA-256，以及每个候选包的来源记录、版本记录、SHA-256、格式、类型、Runtime 和目标平台。任一字段与本地构建结果不一致时，命令不会报告发布成功。
@@ -43,15 +40,15 @@ sparq-tool plugin publish . --version 2.0.0-beta.1 -m "重构插件运行时"
 sparq-tool plugin publish . --version 1.2.3
 ```
 
-`--bump` 和 `--version` 互斥。`--version` 接受完整 SemVer；需要沿用当前版本时显式传入 `plugin.yaml` 中的当前版本。`plugin.yaml` 仍是版本号、应用代码和 Sparq 兼容约束的唯一事实来源，命令行参数会在构建前真实更新该文件。版本写入后，即使构建、打包或上传失败也不会自动回滚，也不会自动创建 Git commit 或 tag。首个版本可以省略版本说明，平台保存为“首次发布”；应用已有其他版本时使用 `-m/--message` 提供版本说明。
+`--bump` 和 `--version` 互斥。`--version` 接受完整 SemVer；需要沿用当前版本时显式传入 `plugin.json` 中的当前版本。`plugin.json` 仍是版本号、应用代码和 Sparq 兼容约束的唯一事实来源，命令行参数会在构建前真实更新该文件。版本写入后，即使构建、打包或上传失败也不会自动回滚，也不会自动创建 Git commit 或 tag。首个版本可以省略版本说明，平台保存为“首次发布”；应用已有其他版本时使用 `-m/--message` 提供版本说明。
 
 发布命令固定使用认证配置中的当前 profile。源码上传幂等键由本地发布会话自动生成和维护；候选构建包使用自身 SHA-256 作为独立幂等键，因此两类文件可以分别重试。这些状态不作为公开命令行参数，避免调用方破坏恢复关系。
 
-命令在改写版本号之前，将目标版本、attempt key、源码摘要和 `source_upload_id` 等恢复元数据写入 `$SPARQ_HOME/sparq-tool/publish-state/`。目录权限为 `0700`，状态文件为 `0600`，不保存 Token 或包内容。中断后再次执行同一目录、endpoint 和 profile 的发布命令，会恢复目标版本、查询服务器已有候选并只补传缺失项，不会重复 bump。finalize 成功后状态文件自动删除。
+命令在改写版本号之前保存目标版本和 attempt key，后续按进度将源码摘要和 `source_upload_id` 等恢复信息写入 `$SPARQ_HOME/sparq-tool/publish-state/`。目录权限为 `0700`，状态文件为 `0600`，不保存 Token 或包内容。中断后再次执行同一目录、endpoint 和 profile 的发布命令，会恢复目标版本、查询服务器已有候选并只补传缺失项，不会重复 bump。finalize 成功后状态文件自动删除。
 
 源码包上传成功但候选构建包或 finalize 失败时，命令不会伪装为完整成功，源码记录仍保持 `uploading`。错误会输出 `source_upload_id` 和 `source_sha256`；修复可重试问题后执行相同命令即可继续。
 
-同一版本已经进入校验或审核流程后，平台不会用不同幂等键提交的新源码静默替换审核快照。CLI 会显示插件 code、版本号，并提示提升 `plugin.yaml` 版本号；版本被审核驳回后，可以修复源码并重新提交原版本。
+同一版本已经进入校验或审核流程后，平台不会用不同幂等键提交的新源码静默替换审核快照。CLI 会显示插件 code、版本号，并提示提升 `plugin.json` 版本号；版本被审核驳回后，可以修复源码并重新提交原版本。
 
 ## 源码包命名
 
@@ -67,23 +64,29 @@ sparq-tool plugin publish . --version 1.2.3
 cms-0.1.0-source.tar.gz
 ```
 
-`plugin-code` 和 `version` 仍然来自 `plugin.yaml`，不从目录名推导。
+`plugin-code` 和 `version` 仍然来自 `plugin.json`，不从目录名推导。
 
 ## 源码包根目录
 
-源码包解开后保留一层顶级目录：
+源码包解开后保留一层以插件编码命名的顶级目录。以下是带前端和生成绑定的 Go 插件示例。
 
 ```text
 <plugin-code>/
-├── plugin.yaml
-├── manifest_gen.go
+├── plugin.json
 ├── go.mod
 ├── go.sum
 ├── bootstrap.go
+├── bootstrap/
+│   ├── register.go
+│   └── registry_gen.go
+├── manifest/
+│   └── manifest.go
+├── release/
+│   └── calls.json
 ├── internal/
 ├── cmd/
-├── schema/
 ├── frontend/
+│   ├── manifest.json
 │   ├── package.json
 │   ├── pnpm-lock.yaml
 │   ├── vite.config.ts
@@ -91,16 +94,14 @@ cms-0.1.0-source.tar.gz
 └── README.md
 ```
 
-源码上传包保留顶级目录，是为了平台解压多个源码包时不会互相覆盖。发布包不保留顶级目录，是为了安装阶段直接在 staging 根目录读取 `plugin.yaml`。
+源码上传包保留顶级目录，是为了平台解压多个源码包时不会互相覆盖。发布包将 `release.json` 和 `manifest.json` 放在归档根目录，供宿主安装时读取。
 
-## 必须包含
+## 构建所需的文件
 
-- `plugin.yaml`
-- `manifest_gen.go`
-- `go.mod`
-- Go 源码目录，例如 `cmd/`、`internal/`、根 package 文件
-- `schema_resources[].file` 引用的 JSON 文件
-- 插件前端源码目录；如果插件声明 frontend entry，则至少包含 `frontend/package.json` 和 `frontend/src/`
+- 所有插件都需要根目录的 `plugin.json`。
+- Go 插件保留 `go.mod`、根包 `bootstrap.go`、`manifest/` 和构建所需的源码与资源。使用生成绑定时，工具还会核对 `bootstrap/registry_gen.go` 和 Provider 所在包的 `registry_gen.go`。
+- 带前端的插件保留 `frontend/manifest.json`、`frontend/package.json` 及前端源码，包括入口 `frontend/src/frontend.ts`。
+- 发布 Go 插件时工具单独写入 `release/calls.json` 供审核。该文件不参与运行时授权。
 
 ## 可以包含
 
@@ -114,7 +115,7 @@ cms-0.1.0-source.tar.gz
 ## 不应包含
 
 - `bin/`
-- `release/`
+- 本地 `release/` 目录中的旧产物
 - `frontend/dist/`
 - `frontend/node_modules/`
 - `.git/`
@@ -136,14 +137,20 @@ docs/**
 !docs/publish-notes.md
 ```
 
-后出现的规则覆盖先前规则。为了避免审核源码不可构建，`.sparqignore` 不能排除 `plugin.yaml`、`manifest_gen.go`、`go.mod`、`go.sum`、`sparq.build.yaml`、Manifest 引用的 Schema 文件和 `.sparqignore` 本身。`.sparqignore` 必须是插件根目录中的普通文件，不能是符号链接。内置安全规则也不能通过 `!` 反选：`.env`、`.npmrc`、`.pypirc`、`.netrc`、常见凭据 JSON、SSH 私钥、`*.key`、`*.p12`、`*.pfx`、`.git/`、`.ssh/`、`.aws/` 和 `.docker/` 始终不会进入源码包。需要作为插件资源交付的公开证书不应使用私钥扩展名。
+后出现的规则覆盖先前规则。`.sparqignore` 必须是插件根目录中的普通文件。工具始终保留以下已存在的文件。
+
+- `plugin.json`、`go.mod`、`go.sum`、`sparq.build.yaml` 和 `.sparqignore`。
+- `bootstrap.go`、`bootstrap/registry_gen.go` 和 `app/` 下各包的 `registry_gen.go`。
+- `frontend/manifest.json`、`frontend/package.json` 和 `frontend/src/frontend.ts`。
+
+不要排除业务声明和其他构建依赖。`!` 不能重新包含环境凭据、私钥或工具已排除的本地目录。
 
 ## 平台构建职责
 
 当前平台收到源码上传包后负责：
 
 - 校验 ZIP、TAR 或 TAR.GZ 归档边界和大小。
-- 从 `plugin.yaml` 解析应用代码、版本号和 Sparq 兼容约束。
+- 从 `plugin.json` 解析应用代码、版本号和 Sparq 兼容约束。
 - 校验当前登录用户是应用所属开发者的启用成员。
 - 在同一事务内创建版本、登记源码并进入 `validating/uploading`。
 - finalize 时原子冻结候选清单，完成后才进入 `review_pending`。
