@@ -57,7 +57,7 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	assertFileContains(t, target, "README.md", "manifest generate plugin.json --check")
 	assertFileExcludes(t, target, "README.md", ".hello", "GET /hello", "internal/register.go")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
-	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.16.0")
+	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.17.0")
 	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
 	assertFileContains(t, target, "bootstrap.go", "//go:embed plugin.json\nvar declarations embed.FS")
 	assertFileContains(t, target, "bootstrap.go", "return plugin.MustCompose(declarations, bootstrap.ComposeManifest)")
