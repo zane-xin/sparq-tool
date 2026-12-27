@@ -17,6 +17,7 @@ func New() *cobra.Command {
 	command.AddCommand(newPackageCommand())
 	command.AddCommand(newPublishCommand())
 	command.AddCommand(newDownloadCommand())
+	command.AddCommand(newInstallCommand())
 	resource := cloudcatalog.Resource{Kind: cloudcatalog.KindApplication, DisplayName: "插件", ArgumentName: "plugin"}
 	command.AddCommand(cloudcatalog.NewListCommand(resource))
 	command.AddCommand(cloudcatalog.NewSearchCommand(resource))

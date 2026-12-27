@@ -79,3 +79,55 @@ func TestWaitOperationUsesSubmittedKindAndAction(t *testing.T) {
 		})
 	}
 }
+
+func TestPluginInstallRejectsInvalidTargetBeforeSending(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("目标地址不符合官网约定时不能发送安装令牌")
+		return nil, nil
+	})})
+	token := "spqii_" + strings.Repeat("a", 43)
+	for _, endpoint := range []string{
+		"", "host.example.com", "ftp://host.example.com", "https://user@host.example.com",
+		"https://host.example.com/path", "https://host.example.com?foo=bar", "https://host.example.com#fragment",
+	} {
+		if _, err := client.InstallPluginToken(t.Context(), endpoint, "cms", token); err == nil || !strings.Contains(err.Error(), "--host-url") {
+			t.Errorf("宿主地址 %q 未按预期拒绝，错误 %v", endpoint, err)
+		}
+	}
+}
+
+func TestPluginInstallRequiresSuccessfulMatchingOperation(t *testing.T) {
+	token := "spqii_" + strings.Repeat("a", 43)
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"redirect", 307, `{"code":0}`, "HTTP 307"},
+		{"rejected", 200, `{"code":40300,"message":"无效令牌 ` + token + `"}`, "40300"},
+		{"wrong plugin", 200, `{"code":0,"data":{"kind":"plugin","id":"op","code":"other","status":"succeeded"}}`, "未确认"},
+		{"wrong kind", 200, `{"code":0,"data":{"kind":"theme","id":"op","code":"cms","status":"succeeded"}}`, "未确认"},
+		{"no operation", 200, `{"code":0,"data":{"kind":"plugin","code":"cms","status":"succeeded"}}`, "未确认"},
+		{"pending", 200, `{"code":0,"data":{"kind":"plugin","id":"op","code":"cms","status":"pending"}}`, "未确认"},
+		{"failed", 200, `{"code":0,"data":{"kind":"plugin","id":"op","code":"cms","status":"failed"}}`, "未确认"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			client := NewClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				calls++
+				response := jsonResponse(test.body)
+				response.StatusCode = test.status
+				response.Header.Set("Location", "https://other.example.com/")
+				return response, nil
+			})})
+			_, err := client.InstallPluginToken(t.Context(), "https://host.example.com/", "cms", token)
+			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), token) {
+				t.Errorf("安装请求应失败并提示 %q，且不回显安装令牌", test.want)
+			}
+			if calls != 1 {
+				t.Errorf("一次性令牌请求次数 %d，期望 1", calls)
+			}
+		})
+	}
+}

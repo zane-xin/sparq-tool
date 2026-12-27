@@ -9,11 +9,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
 
 const maxResponseBytes = 1 << 20
+
+var pluginCodePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$`)
+var installTokenPattern = regexp.MustCompile(`^(?:spqii|spqla)_[A-Za-z0-9_-]{43}$`)
 
 type Credentials struct {
 	Endpoint string
@@ -67,6 +71,44 @@ func NewClient(httpClient *http.Client) Client {
 		panic("host HTTP client is required")
 	}
 	return Client{httpClient: httpClient}
+}
+
+// InstallPluginToken 将令牌交给绑定的宿主兑换。宿主会等到安装结束才返回，无需管理员会话轮询。
+func (client Client) InstallPluginToken(ctx context.Context, endpoint, code, token string) (Operation, error) {
+	origin, err := url.Parse(endpoint)
+	if err != nil || origin.Scheme != "https" && origin.Scheme != "http" || origin.Hostname() == "" ||
+		origin.User != nil || origin.EscapedPath() != "" && origin.EscapedPath() != "/" ||
+		origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
+		return Operation{}, fmt.Errorf("宿主 --host-url 必须是仅含协议、主机名和可选端口的 HTTP 或 HTTPS 地址")
+	}
+	if !pluginCodePattern.MatchString(code) {
+		return Operation{}, fmt.Errorf("插件 code 无效")
+	}
+	if !installTokenPattern.MatchString(token) {
+		return Operation{}, fmt.Errorf("插件安装令牌 --install-token 无效")
+	}
+
+	// 一次性令牌只发送给用户指定的宿主，禁止重定向重发请求体或附带其他登录态。
+	httpClient := &http.Client{
+		Transport:     client.httpClient.Transport,
+		Timeout:       client.httpClient.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	origin.Path = "/admin-api/system/plugins/install-token"
+	var result Operation
+	err = requestJSON(ctx, httpClient, http.MethodPost, origin.String(), "", map[string]string{
+		"code": code, "install_token": token,
+	}, &result)
+	if err != nil {
+		if strings.Contains(err.Error(), token) {
+			return Operation{}, fmt.Errorf("%s", strings.ReplaceAll(err.Error(), token, "[已隐藏]"))
+		}
+		return Operation{}, err
+	}
+	if result.Kind != "plugin" || result.Code != code || result.ID == "" || strings.Contains(result.ID, token) || result.Status != "succeeded" {
+		return Operation{}, fmt.Errorf("宿主未确认插件 %s 安装成功", code)
+	}
+	return result, nil
 }
 
 func (client Client) InstallTheme(ctx context.Context, credentials Credentials, grant string, activate bool) (Operation, error) {
@@ -160,6 +202,10 @@ func (client Client) request(ctx context.Context, credentials Credentials, metho
 	if credentials.Token == "" {
 		return fmt.Errorf("宿主 Admin Bearer Token 不能为空")
 	}
+	return requestJSON(ctx, client.httpClient, method, endpoint+path, credentials.Token, input, output)
+}
+
+func requestJSON(ctx context.Context, httpClient *http.Client, method, address, bearerToken string, input, output any) error {
 	var body io.Reader
 	if input != nil {
 		payload, err := json.Marshal(input)
@@ -168,17 +214,19 @@ func (client Client) request(ctx context.Context, credentials Credentials, metho
 		}
 		body = bytes.NewReader(payload)
 	}
-	request, err := http.NewRequestWithContext(ctx, method, endpoint+path, body)
+	request, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "sparq-tool")
-	request.Header.Set("Authorization", "Bearer "+credentials.Token)
+	if bearerToken != "" {
+		request.Header.Set("Authorization", "Bearer "+bearerToken)
+	}
 	if input != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	response, err := client.httpClient.Do(request)
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return fmt.Errorf("请求 Sparq 宿主管理 API 失败: %w", err)
 	}

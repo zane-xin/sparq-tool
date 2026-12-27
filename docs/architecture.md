@@ -16,6 +16,7 @@ cmd -> internal capabilities -> sparq-protocol / Go standard library
 cmd/
   internal/                 私有 Cobra 命令适配器
   sparq-tool/               sparq-tool 二进制入口
+  st/                       官网安装命令使用的短命令入口
 
 internal/
   artifact/                 下载、checksum 和 signature
@@ -31,6 +32,7 @@ internal/
     packager/               插件主清单、引用文件与产物打包
   remote/
     builder/                远程构建服务客户端
+    host/                   宿主安装与管理接口客户端
     marketplace/            marketplace 会话
   watch/                    文件监听、进程替换和失败重启
   workspace/                本地源码插件接入环境检查
@@ -57,7 +59,7 @@ internal/
 
 ## 二进制边界
 
-当前只提供 `sparq-tool` 二进制。服务端部署与本地开发在配置来源、权限、进程托管和发布流程上的差异尚未确定，因此暂不提供 `sparq-deploy`。部署产品边界明确后，再决定扩展现有命令树还是建立独立工具。
+`st` 与 `sparq-tool` 共用命令树。官网签发的插件安装命令使用 `st`，使用长命令名时参数保持一致。
 
 ## 验证
 
@@ -77,4 +79,4 @@ rg 'github.com/spf13/cobra' internal
 
 预期无匹配。
 
-插件安装、启用、更新和恢复由宿主 `managedplugin` 管理。工具链不再维护独立的 installer、updater 或 lifecycle 安装流程；`plugin` 命令保留创建、构建、发布、下载和目录查询。
+插件安装、启用、更新和恢复由宿主管理。`plugin install` 调用 `internal/remote/host` 向指定宿主提交官网签发的一次性安装令牌，等待宿主返回安装结果。工具链不在本地执行安装流程，也不保存安装令牌。

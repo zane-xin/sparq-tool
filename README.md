@@ -21,12 +21,9 @@ Sparq DevOps Toolkit
 本地环境检查
 插件构建
 插件打包
-插件安装
-插件更新
-插件卸载
-插件回滚
-插件进程管理
-app / plugin 重启适配
+提交官网签发的插件安装命令
+开发态进程管理
+app 重启适配
 调用 marketplace / build-service / artifact API
 ```
 
@@ -67,9 +64,9 @@ Artifact Registry API
 ```text
 登录 Sparq Cloud 并保存用户级认证 profile
 调用平台 API
-创建绑定目标宿主的一次性 Install Intent
+向指定宿主提交官网签发的一次性插件安装令牌
 调用 Sparq 宿主管理 API
-轮询并输出宿主安装操作状态
+输出宿主返回的安装结果
 本地构建
 开发态进程启动/停止/重启
 输出开发/部署状态
@@ -126,8 +123,9 @@ cmd -> internal capabilities -> sparq-protocol / Go standard library
 | `plugin list/search/info`                            | 已接通  | 自动化测试通过；`plugin list` 线上只读联调通过 | 使用 `auth login` profile 访问 Marketplace；`search` 当前在类型过滤后的结果中本地匹配。       |
 | `plugin build`                                       | 已完成  | 自动化测试和真实 CMS/Remote 插件构建通过      | 构建前端和可选 Remote Runner，运行 Go 测试，并导出完整 `release/manifest.json`。          |
 | `plugin package`                                     | 已完成  | 自动化测试和真实 CMS 打包通过              | 校验并消费完整 Manifest，生成本地 package v1、release 元数据和 checksum。                 |
-| `plugin publish` | 部分接通 | 已验证纯前端和混合候选包 | 当前要求 Remote Runner 同时提供前端产物，纯 Go 的 Remote 插件无法生成发布候选包。 |
+| `plugin publish` | 已接通 | 已验证纯前端、纯 Go 和混合候选包 | 按清单决定 Remote Runner 是否需要打包前端产物。 |
 | `plugin download`                                    | 已接通  | 自动化测试通过；待联调                    | 仅下载并校验授权 Artifact，用于离线留存或检查，不是安装前置步骤。                              |
+| `plugin install` | 已接通 | 命令和宿主客户端测试通过，待真实授权联调 | 将官网提供的一次性令牌提交给指定宿主，等待宿主返回安装结果。 |
 | `theme list/search/info`                             | 已接通  | 自动化测试通过；待联调                    | 使用 `auth login` profile 读取独立 Template 目录；`theme` 只表示宿主运行时操作名。  |
 | `theme publish/download`                            | 已接通  | 真实 Studio 打包和命令级自动化测试通过；待真实账号联调 | 首次发布先完整校验主题包，再按当前账户唯一开发者主体自动创建主题应用；后续发布复用该应用。审核通过后 Website 将同一审核快照登记为 `template_source` Artifact。 |
 | `theme install/update`                              | 已接通  | 自动化测试通过；待联调                    | 创建绑定宿主的 Install Grant，由 Sparq 下载、校验和安全解压；`--apply` 可安装后立即应用。       |
@@ -399,7 +397,7 @@ sparq-tool plugin download <code>
 
 `plugin publish` 检查当前 Auth Profile 后让开发者选择保持版本、递增 Patch/Minor/Major 或输入自定义 SemVer，回车默认递增 Patch。脚本和 CI 需在 `--bump patch|minor|major` 与 `--version <semver>` 中选一个。目标版本先保存到 `$SPARQ_HOME/sparq-tool/publish-state/`。平台预检通过且版本变化时，工具才会原子更新 `plugin.json` 的 `version`。
 
-纯前端插件生成一个 `frontend_bundle`。Remote Runner 与前端一起交付时生成六个平台的 `managed_remote` 候选包。纯 Go Remote 插件目前会因缺少前端产物而无法发布。没有前端和 Remote Runner 的插件生成一个 `plugin_package` 兼容候选包。
+纯前端插件生成一个 `frontend_bundle`。有 Remote Runner 时生成六个平台的 `managed_remote` 候选包，只有清单声明前端时才要求包内包含对应的前端产物。没有前端和 Remote Runner 的插件生成一个 `plugin_package` 兼容候选包。
 
 版本写入后，即使构建、打包或上传失败也不会自动回滚；再次对同一目录、endpoint 和 profile 执行命令会恢复原目标版本、查询服务器已有候选并补传缺失项，不会重复 bump。源码和候选全部上传后，CLI 调用 finalize 原子冻结清单；只有 finalize 成功才进入审核并删除本地恢复状态。命令不会创建 Git commit 或 tag。平台开发者主体上传的可交付候选包进入 `internal_review`，其他开发者主体返回 `rebuild_required`。
 
@@ -450,7 +448,15 @@ release/
 
 ### 3.8 插件部署边界
 
-`sparq-tool` 不负责生产插件安装、更新、卸载、启停或重启，也不保存宿主令牌或部署授权。开发者完成构建和发布后，由运行中的 Sparq Admin 或本地宿主命令管理部署：
+从官网获取安装命令后，核对目标宿主地址，在令牌有效期内执行。使用 `sparq-tool` 作为可执行文件名时，将命令中的 `st` 替换为 `sparq-tool`。
+
+```bash
+st plugin install <code> --host-url <origin> --install-token <token>
+```
+
+命令只向指定宿主提交插件编码和一次性令牌，等待宿主返回安装结果。工具不保存令牌，也不需要 Admin 登录态。请勿分享含令牌的命令或终端历史。详见[安装命令](docs/commands.md#plugin-install)。
+
+宿主负责安装、更新、卸载和恢复。运行中的插件可通过 Sparq Admin 或本地宿主命令管理。
 
 ```bash
 sparq plugin:status
@@ -579,11 +585,11 @@ Kubernetes
 ```text
 用户购买/获取插件
   ↓
-sparq-tool 下载插件二进制包或源码包
+执行官网签发的 st plugin install 命令
   ↓
-解压/编译插件服务
+宿主兑换授权并下载、校验和解压对应平台的插件包
   ↓
-启动插件进程
+宿主启动插件进程
   ↓
 插件主动注册到 app
   ↓

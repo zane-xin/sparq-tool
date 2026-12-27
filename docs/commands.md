@@ -40,8 +40,6 @@ sparq-tool
     verify
   dev
   doctor
-  install
-    plugin
   local
     check
     list
@@ -63,22 +61,15 @@ sparq-tool
     add
       frontend
     download
+    install
     build
     package
     publish
     list
     search
     info
-    status
-    enable
-    disable
-  remove
-    plugin
   restart
     app
-    plugin
-  rollback
-    plugin
   signature
     keygen
     sign
@@ -87,8 +78,13 @@ sparq-tool
     list
     search
     info
-  update
-    plugin
+    publish
+    download
+    install
+    update
+    apply
+    remove
+    rollback
   watch
 ```
 
@@ -584,6 +580,16 @@ sparq-tool plugin download <code> --output ./downloads/
 
 仓库当前可以生成并通过可信构建器接口登记 Local 胶囊 Artifact，但不会在源码审核通过后自动生成；管理员内部接口只作为应急入口。版本尚未登记对应交付物时，命令会明确返回 `artifact_unavailable`。
 
+### plugin install
+
+```bash
+st plugin install <code> --host-url <origin> --install-token <token>
+```
+
+官网为指定插件和目标宿主签发一次性安装令牌。请在有效期内，在能访问宿主的机器上执行官网生成的完整命令。该命令可在任意目录运行。`--host-url` 只包含协议、主机名和可选端口，例如 `https://admin.example.com`。生产环境请使用 HTTPS。命令行参数可能保留在终端历史中，勿分享含令牌的命令。
+
+工具向目标宿主的 `POST /admin-api/system/plugins/install-token` 提交 `code` 和 `install_token`，无需执行 `auth login`、设置 `SPARQ_HOST_TOKEN` 或预先下载插件。宿主兑换令牌、选择交付包并执行安装。命令最多等待 15 分钟，在宿主确认安装成功后输出插件编码和操作 ID。请求超时或断开时，请先在宿主检查安装状态，再决定是否重新申请安装命令。
+
 ### plugin publish
 
 ```bash
@@ -644,11 +650,11 @@ sparq plugin:stop <code>
 sparq plugin:restart <code>
 ```
 
-`sparq-tool` 不负责生产插件部署。安装、更新、卸载由 Sparq Admin 处理；`enable/disable` 修改宿主持久期望状态，`start/stop/restart` 只管理 Managed Runtime 当前实例。
+`plugin install` 只向宿主提交安装请求。安装、更新和卸载由宿主执行。`enable/disable` 修改宿主持久期望状态，`start/stop/restart` 只管理 Managed Runtime 当前实例。
 
 `sparq plugin` 只连接当前宿主的本机控制通道：Unix/macOS 使用 `run/sparq.sock`，Windows 或 Unix Socket 不可用时使用 `run/sparq.addr` 中带随机控制令牌的 loopback TCP endpoint。宿主未运行时命令会明确失败，不会自行启动第二个 App 实例。
 
-### restart app / plugin
+### restart app
 
 ```bash
 sparq-tool restart app
@@ -723,5 +729,5 @@ sparq-tool package app . --target linux/amd64 --version 0.2.0 --archive none
 2. 预留入口必须保持中文描述和中文输出。
 3. 可执行命令优先覆盖本地确定性能力。
 4. 涉及 app 源码修改的命令必须先做 local check。
-5. 生产插件安装和更新必须由 Sparq Admin 执行，不应自动覆盖部署方源码。
+5. 生产插件安装和更新由宿主执行。Admin 或官网签发的安装命令发起请求，Tool 不覆盖部署方源码。
 ```
