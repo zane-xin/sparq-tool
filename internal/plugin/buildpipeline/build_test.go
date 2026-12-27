@@ -259,6 +259,7 @@ func TestResolveManifestUsesExportedLifecycleDeclaration(t *testing.T) {
 	writeFile(t, root, "bootstrap/instance.go", `package bootstrap
  import "context"
  type Instance struct{}
+ func Register() (*Instance, error) { return &Instance{}, nil }
  func (Instance) Migrate(context.Context)error{return nil}
  func (*Instance) Install(context.Context)error{return nil}`)
 	item, err := manifest.Load(filepath.Join(root, manifest.DefaultFileName))

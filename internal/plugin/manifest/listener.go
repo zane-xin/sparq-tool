@@ -6,9 +6,11 @@ import (
 	"go/build"
 	"go/token"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/zane-xin/sparq-protocol/capability"
+	"github.com/zane-xin/sparq/schema/contract"
 )
 
 func (d *declaration) contractField(name string) *capability.SchemaRef {
@@ -150,6 +152,26 @@ func hookPatchRef(root, module string, file *ast.File, result ast.Expr) (string,
 	return "", fmt.Errorf("Hook 结果必须为 hooks.HookResult[公开补丁类型] 或其公开别名")
 }
 
+// ResourceEventPayload 从宿主的公开资源契约取得精确类型和版本，供脚手架和绑定检查共用。
+func ResourceEventPayload(event string) (capability.SchemaRef, bool) {
+	var payload reflect.Type
+	switch event {
+	case contract.ResourceCreatedEvent:
+		payload = reflect.TypeFor[contract.RecordCreatedPayload]()
+	case contract.ResourceUpdatedEvent:
+		payload = reflect.TypeFor[contract.RecordUpdatedPayload]()
+	case contract.ResourceDeletedEvent:
+		payload = reflect.TypeFor[contract.RecordDeletedPayload]()
+	case contract.ResourceRestoredEvent:
+		payload = reflect.TypeFor[contract.RecordRestoredPayload]()
+	case contract.ResourcePurgedEvent:
+		payload = reflect.TypeFor[contract.RecordPurgedPayload]()
+	default:
+		return capability.SchemaRef{}, false
+	}
+	return capability.SchemaRef{Ref: payload.PkgPath() + "." + payload.Name(), Version: contract.ResourceEventContractVersion}, true
+}
+
 func (b binding) compareDefinition(code string, declarations map[string][]declaration) error {
 	field, target := "Hooks", b.Hook
 	if b.field == "EventListeners" {
@@ -158,7 +180,8 @@ func (b binding) compareDefinition(code string, declarations map[string][]declar
 		}
 		field, target = "Events", b.Event
 	}
-	if owner, local, qualified := strings.Cut(target, ":"); qualified {
+	owner, local, qualified := strings.Cut(target, ":")
+	if qualified {
 		if owner != code {
 			return nil
 		}
@@ -182,6 +205,13 @@ func (b binding) compareDefinition(code string, declarations map[string][]declar
 			if got != want {
 				return fmt.Errorf("监听器 %s 与 %s %s 的 %s 契约不一致，得到 %s@%s，需要 %s@%s", b.Name, field, target, part, got.Ref, got.Version, want.Ref, want.Version)
 			}
+		}
+		return nil
+	}
+	// 与宿主匹配顺序一致。无前缀的精确事件先匹配插件自身，其余由宿主核对存在性和可见性。
+	if field == "Events" && !qualified {
+		if want, known := ResourceEventPayload(target); known && b.Payload != want {
+			return fmt.Errorf("监听器 %s 与宿主事件 %s 的载荷契约不一致，得到 %s@%s，需要 %s@%s", b.Name, target, b.Payload.Ref, b.Payload.Version, want.Ref, want.Version)
 		}
 		return nil
 	}

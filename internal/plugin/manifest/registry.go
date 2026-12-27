@@ -3,6 +3,7 @@ package manifest
 import (
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/format"
 	"go/parser"
 	"go/token"
@@ -15,7 +16,6 @@ import (
 	"unicode"
 
 	"github.com/zane-xin/sparq-protocol/capability"
-	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-protocol/site"
 )
 
@@ -232,6 +232,14 @@ func goFiles(dir string, set *token.FileSet) ([]*ast.File, error) {
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, "_gen.go") {
 			continue
 		}
+		// 条件编译排除的方法不属于当前插件的方法集。
+		match, err := build.Default.MatchFile(dir, name)
+		if err != nil {
+			return nil, err
+		}
+		if !match {
+			continue
+		}
 		f, err := parser.ParseFile(set, filepath.Join(dir, name), nil, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
@@ -243,9 +251,9 @@ func goFiles(dir string, set *token.FileSet) ([]*ast.File, error) {
 
 type binding struct {
 	declaration
-	field, dir, call string
-	inputs, outputs  int
-	inputRef         string
+	field, dir, call, receiver string
+	inputs, outputs            int
+	inputRef                   string
 }
 
 func resolveBinding(root, module, field string, d declaration) (binding, error) {
@@ -258,8 +266,9 @@ func resolveBinding(root, module, field string, d declaration) (binding, error) 
 		}
 		b.Method = MethodName(name)
 	}
-	origin := fmt.Sprintf("%s %s 的 %s.%s", field, d.Name, d.Provider, b.Method)
-	files, err := goFiles(filepath.Join(root, "app", b.dir), token.NewFileSet())
+	origin := fmt.Sprintf("%s %s 的 %s.%s", field, d.Name, b.dir, b.Method)
+	set := token.NewFileSet()
+	files, err := goFiles(filepath.Join(root, "app", b.dir), set)
 	if err != nil {
 		return b, fmt.Errorf("%s: %w", origin, err)
 	}
@@ -282,7 +291,12 @@ func resolveBinding(root, module, field string, d declaration) (binding, error) 
 				if d.Provider != "" && id.Name != MethodName(d.Provider) {
 					continue
 				}
-				receiver = "(&" + b.dir + "." + id.Name + "{})."
+				if field == "Caps" || field == "SiteDirectives" {
+					receiver = "(&" + b.dir + "." + id.Name + "{})."
+				} else {
+					b.receiver = b.dir + "." + id.Name
+					receiver = b.dir + id.Name + "."
+				}
 			} else {
 				if d.Provider != "" {
 					continue
@@ -305,14 +319,7 @@ func resolveBinding(root, module, field string, d declaration) (binding, error) 
 					if len(parameters.List) != 2 {
 						return b, fmt.Errorf("%s 必须分别声明上下文和业务参数", origin)
 					}
-					input := parameters.List[1].Type
-					if ptr, ok := input.(*ast.StarExpr); ok {
-						input = ptr.X
-					}
-					switch input := input.(type) {
-					case *ast.Ident:
-						b.inputRef = input.Name
-					case *ast.SelectorExpr:
+					if input, ok := parameters.List[1].Type.(*ast.SelectorExpr); ok {
 						b.inputRef = selectorPackage(file, input) + "." + input.Sel.Name
 					}
 				}
@@ -325,6 +332,12 @@ func resolveBinding(root, module, field string, d declaration) (binding, error) 
 			switch field {
 			case "Jobs":
 				valid = valid && b.outputs == 0
+				if valid && b.inputs == 1 {
+					b.inputRef, err = jobPayload(root, module, set, files, file, parameters.List[1].Type)
+					if err != nil {
+						return b, fmt.Errorf("%s 业务参数无效: %w", origin, err)
+					}
+				}
 			case "Schedules":
 				valid = valid && b.outputs == 0 && b.inputs == 0
 			case "HookListeners":
@@ -428,6 +441,7 @@ func generateRegistry(root, module, code string) (*GoGenerateResult, error) {
 	}
 	var jobRefs, hookRefs, eventRefs strings.Builder
 	jobs := map[string]int{}
+	receivers := map[string]string{}
 	var methods = map[string]bool{}
 	for _, field := range []string{"Jobs", "Schedules", "EventListeners", "HookListeners", "Caps", "SiteDirectives"} {
 		for _, d := range decls[field] {
@@ -460,6 +474,9 @@ func generateRegistry(root, module, code string) (*GoGenerateResult, error) {
 			if err != nil {
 				return nil, err
 			}
+			if b.receiver != "" {
+				receivers[b.receiver] = b.dir
+			}
 			if methods[b.call] {
 				return nil, fmt.Errorf("%s %s 重复绑定方法 %s", field, d.Name, b.call)
 			}
@@ -483,12 +500,6 @@ func generateRegistry(root, module, code string) (*GoGenerateResult, error) {
 			case "Jobs":
 				jobs[d.Name] = b.inputs
 				if b.inputs == 1 {
-					if b.inputRef == "" {
-						return nil, fmt.Errorf("Job %s 的 %s 须接收具名的业务参数类型", b.Name, b.Method)
-					}
-					if !strings.Contains(b.inputRef, ".") {
-						b.inputRef = module + "/app/job." + b.inputRef
-					}
 					fmt.Fprintf(&jobRefs, "case %q: composed.Jobs[i].Payload.Ref=%q;composed.Jobs[i].Payload.Version=\"v1\"\n", b.Name, b.inputRef)
 				}
 			}
@@ -530,6 +541,17 @@ func decodeAction[T any](ctx context.Context, raw jsontext.Value, call func(cont
 }
 `)
 	}
+	ordered, err := receiverParams(root, module, receivers, len(used) > 0)
+	if err != nil {
+		return nil, err
+	}
+	var params, guards strings.Builder
+	for _, key := range ordered {
+		name := strings.Replace(key, ".", "", 1)
+		imports["fmt"] = "fmt"
+		fmt.Fprintf(&params, ", %s *%s", name, key)
+		fmt.Fprintf(&guards, "if %s==nil{return fmt.Errorf(%q)}\n", name, "未装配处理器 *"+key)
+	}
 	var output strings.Builder
 	output.WriteString("// Code generated by sparq-tool manifest generate. DO NOT EDIT.\npackage bootstrap\nimport (\n")
 	var names []string
@@ -557,10 +579,13 @@ func decodeAction[T any](ctx context.Context, raw jsontext.Value, call func(cont
 	}
 	output.WriteString("}\n\n// registerGenerated 按清单显式绑定，宿主按实例统一管理解绑。\n")
 	if len(used) > 0 {
-		output.WriteString("func registerGenerated(runtime plugin.Runtime, providers ...plugin.Provider)error{\n")
-		output.WriteString("for _,p:=range providers{if err:=runtime.Registrar().RegisterProvider(p);err!=nil{return err}}\n")
+		fmt.Fprintf(&output, "func registerGenerated(runtime plugin.Runtime%s, providers ...plugin.Provider)error{\n", params.String())
 	} else {
-		output.WriteString("func registerGenerated(runtime plugin.Runtime, declaration plugin.Manifest)error{\n")
+		fmt.Fprintf(&output, "func registerGenerated(runtime plugin.Runtime, declaration plugin.Manifest%s)error{\n", params.String())
+	}
+	output.WriteString(guards.String())
+	if len(used) > 0 {
+		output.WriteString("for _,p:=range providers{if err:=runtime.Registrar().RegisterProvider(p);err!=nil{return err}}\n")
 	}
 	if handlers.Len() != 0 {
 		output.WriteString("deps,err:=plugin.Inject[struct{Handlers plugin.Handlers}](runtime);if err!=nil{return err}\n")
@@ -710,36 +735,4 @@ func (p generatedProvider) Handle(ctx context.Context,req sdk.Request)(sdk.Respo
  return sdk.Response{},fmt.Errorf("Provider %s 未声明能力 %s",p.id,req.Capability)
 }
 `)
-}
-
-// ValidateOperations 仅检查组合结果中选定的业务回调，不从实例的其他方法反推生命周期阶段。
-func ValidateOperations(root string, value plugin.Manifest) error {
-	if len(value.Lifecycle.Operations) == 0 {
-		return nil
-	}
-	files, err := goFiles(filepath.Join(root, "bootstrap"), token.NewFileSet())
-	if err != nil {
-		return fmt.Errorf("插件 %s 生命周期装配目录读取失败: %w", value.Code, err)
-	}
-	for _, phase := range value.Lifecycle.Operations {
-		method := MethodName(string(phase))
-		found := false
-		for _, file := range files {
-			for _, node := range file.Decls {
-				fn, ok := node.(*ast.FuncDecl)
-				if !ok || fn.Recv == nil || fn.Name.Name != method || fieldCount(fn.Type.Params) != 1 || fieldCount(fn.Type.Results) != 1 {
-					continue
-				}
-				ctx, ok := fn.Type.Params.List[0].Type.(*ast.SelectorExpr)
-				result, isError := fn.Type.Results.List[0].Type.(*ast.Ident)
-				if ok && selectorPackage(file, ctx) == "context" && ctx.Sel.Name == "Context" && isError && result.Name == "error" {
-					found = true
-				}
-			}
-		}
-		if !found {
-			return fmt.Errorf("插件 %s 声明阶段 %s，bootstrap/ 实例缺少 %s(context.Context) error", value.Code, phase, method)
-		}
-	}
-	return nil
 }

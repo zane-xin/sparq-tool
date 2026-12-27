@@ -308,3 +308,119 @@ func TestScaffoldOnlyDeclaresSelectedLifecycleOperations(t *testing.T) {
 		t.Fatalf("无效生命周期签名 %v", err)
 	}
 }
+
+func TestMakeConnectsExistingJobList(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeScaffoldFile(t, root, "manifest/jobs.go", `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+var Jobs=[]plugin.Job{}`)
+	if err = Make(MakeOptions{Dir: root, Kind: "job", Name: "Charge"}); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContains(t, root, "bootstrap/registry_gen.go", `HandleJob("charge"`)
+	assertFileContains(t, root, "manifest/manifest.go", "base.Jobs = append(base.Jobs, Jobs...)")
+	if _, err := localplugins.IndexedRuntime(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMakeRechecksExpiredIndex(t *testing.T) {
+	root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "manifest/manifest.go"
+	src := strings.Replace(readScaffoldFile(t, root, path), "plugin.RuntimeBoth", "plugin.RuntimeRemote", 1)
+	writeScaffoldFile(t, root, path, src)
+	if err := Make(MakeOptions{Dir: root, Kind: "job", Name: "Charge"}); err != nil {
+		t.Fatal(err)
+	}
+	if mode, err := localplugins.IndexedRuntime(root); err != nil || mode != plugin.RuntimeRemote {
+		t.Fatalf("发现索引没有记录重新组合后的运行方式: %q %v", mode, err)
+	}
+}
+
+func TestMakeKeepsJobDeclarationOnFailure(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"重复接入", "base.Jobs=Jobs; base.Jobs=Jobs"},
+		{"引用未接入", "_ = Jobs"},
+		{"提前返回", `if base.Code == "shop" {return base,nil}`},
+		{"重复覆盖运行方式", "(base).Runtime=plugin.RuntimeRemote"},
+		{"循环覆盖运行方式", "for _,base.Runtime=range []plugin.RuntimeKind{plugin.RuntimeRemote}{}"},
+		{"覆盖已有计划", "base.Jobs=[]plugin.Job{}"},
+		{"无法确认运行方式", "if flag {base.Runtime=plugin.RuntimeLocal}"},
+		{"索引写入失败", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			const jobs = "manifest/jobs.go"
+			const compose = "manifest/manifest.go"
+			const registry = "bootstrap/registry_gen.go"
+			writeScaffoldFile(t, root, jobs, `package manifest
+import "github.com/zane-xin/sparq-protocol/plugin"
+var Jobs = []plugin.Job{}`)
+			if tc.change != "" {
+				writeScaffoldFile(t, root, compose, strings.Replace(readScaffoldFile(t, root, compose), "return base,", tc.change+"\nreturn base,", 1))
+			} else {
+				path := filepath.Join(root, ".cache", "sparq", "local.json")
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(path, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := map[string]string{}
+			for _, file := range []string{jobs, compose, registry} {
+				before[file] = readScaffoldFile(t, root, file)
+			}
+			err = Make(MakeOptions{Dir: root, Kind: "job", Name: "Charge"})
+			if err == nil {
+				t.Fatal("无法保证绑定与索引一致时不应成功")
+			}
+			if tc.change == "" && !strings.Contains(err.Error(), "索引") {
+				t.Fatal(err)
+			}
+			if tc.name == "无法确认运行方式" && !strings.Contains(err.Error(), "manifest generate") {
+				t.Fatal(err)
+			}
+			for file, original := range before {
+				if readScaffoldFile(t, root, file) != original {
+					t.Fatalf("失败后没有恢复 %s", file)
+				}
+			}
+			assertPathNotExists(t, root, "app/job/charge.go")
+		})
+	}
+}
+
+func TestMakeRecognizesHostAndLocalResourceEvents(t *testing.T) {
+	for _, local := range []bool{true, false} {
+		root, err := Plugin(PluginOptions{Name: "shop", Dir: filepath.Join(t.TempDir(), "shop")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if local {
+			if err := Make(MakeOptions{Dir: root, Kind: "event", Name: "ResourceCreated"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := Make(MakeOptions{Dir: root, Kind: "event-listener", Target: "resource.created", Name: "Index"}); err != nil {
+			t.Fatal(err)
+		}
+		if local {
+			assertFileContains(t, root, "bootstrap/registry_gen.go", "sparq.xin/sparq-plugins-shop/contract.ResourceCreated")
+			assertFileContains(t, root, "app/event/index.go", "contract.ResourceCreated")
+		} else {
+			assertFileContains(t, root, "bootstrap/registry_gen.go", "github.com/zane-xin/sparq/schema/contract.RecordCreatedPayload")
+			assertFileContains(t, root, "manifest/event_listeners.go", `Version: "1.0.0"`)
+			assertFileContains(t, root, "app/event/index.go", "contract.RecordCreatedPayload")
+		}
+	}
+}

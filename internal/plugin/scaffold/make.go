@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/zane-xin/sparq-protocol/events"
-	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
@@ -27,7 +26,7 @@ type MakeOptions struct {
 var businessName = regexp.MustCompile("^[A-Z][a-zA-Z0-9]*$")
 var wordBoundary = regexp.MustCompile("([a-z0-9])([A-Z])")
 
-func (opts MakeOptions) sources(module, code string) (field, entry, relative, body string, err error) {
+func (opts MakeOptions) sources(module, code string, localEvent bool) (field, entry, relative, body string, err error) {
 	name := strings.ToLower(wordBoundary.ReplaceAllString(opts.Name, "${1}_${2}"))
 	field = map[string]string{"cap": "Caps", "job": "Jobs", "schedule": "Schedules", "hook": "Hooks", "event": "Events", "hook-listener": "HookListeners", "event-listener": "EventListeners"}[opts.Kind]
 	if field == "" {
@@ -113,14 +112,20 @@ type %[1]sResult = hooks.HookResult[%[1]sPatch]
 			body = fmt.Sprintf("package event\nimport (\"context\"; \"github.com/zane-xin/sparq/events\")\n// %s 按事件名和版本解析对应载荷。\nfunc %s(ctx context.Context,event events.Envelope) error{return nil}\n", opts.Name, opts.Name)
 			break
 		}
-		if owner == code {
+		contractName := manifest.MethodName(target)
+		if kind == "event" && !qualified && !localEvent {
+			if payload, known := manifest.ResourceEventPayload(target); known {
+				i := strings.LastIndexByte(payload.Ref, '.')
+				opts.Contract, contractName = payload.Ref[:i], payload.Ref[i+1:]
+				entry += fmt.Sprintf(",Version:%q", payload.Version)
+			}
+		} else if owner == code {
 			opts.Contract = module + "/contract"
 		}
 		if opts.Contract == "" {
-			err = fmt.Errorf("跨插件监听 %s 必须通过 --contract 指定公开 Go 包", opts.Target)
+			err = fmt.Errorf("监听 %s 必须通过 --contract 指定公开 Go 包", opts.Target)
 			return
 		}
-		contractName := manifest.MethodName(target)
 		if !businessName.MatchString(contractName) {
 			err = fmt.Errorf("目标名称无效 %q", target)
 			return
@@ -167,23 +172,34 @@ func Make(opts MakeOptions) (err error) {
 	if !ok {
 		return fmt.Errorf("%s 缺少 Go 插件 manifest/Compose", root)
 	}
-	if strings.HasSuffix(opts.Kind, "-listener") && opts.Target == "" {
+	localEvent := false
+	if strings.HasSuffix(opts.Kind, "-listener") {
 		field := map[string]string{"hook-listener": "Hooks", "event-listener": "Events"}[opts.Kind]
 		definitions, err := manifest.Declarations(root)
 		if err != nil {
 			return err
 		}
-		if len(definitions[field]) != 1 {
-			return fmt.Errorf("%s 请用 --target 指定监听目标，当前插件有 %d 个定义", opts.Name, len(definitions[field]))
+		if opts.Target == "" {
+			if len(definitions[field]) != 1 {
+				return fmt.Errorf("%s 请用 --target 指定监听目标，当前插件有 %d 个定义", opts.Name, len(definitions[field]))
+			}
+			opts.Target = definitions[field][0].Name
 		}
-		opts.Target = definitions[field][0].Name
+		for _, event := range definitions["Events"] {
+			if event.Name == opts.Target {
+				localEvent = true
+				break
+			}
+		}
 	}
-	field, entry, relative, body, err := opts.sources(module, item.Code)
+	field, entry, relative, body, err := opts.sources(module, item.Code, localEvent)
 	if err != nil {
 		return err
 	}
-	// 追加固定声明不改变运行方式。此前索引失效时不能沿用旧值，须重新执行 Compose。
-	mode, _ := localplugins.IndexedRuntime(root)
+	mode, err := scaffoldRuntime(root)
+	if err != nil {
+		return err
+	}
 	changes, err := prepareDeclaration(root, field, entry)
 	if err != nil {
 		return err
@@ -256,13 +272,7 @@ func Make(opts MakeOptions) (err error) {
 	if generated.Output == "" {
 		return fmt.Errorf("bootstrap/register.go 未接入 registerGenerated(runtime, declaration)，请先接入生成绑定")
 	}
-	if err := manifest.WriteGo(generated); err != nil {
-		return err
-	}
-	if mode != "" {
-		return localplugins.SaveIndex(root, mode)
-	}
-	return nil
+	return saveBindings(root, generated, mode)
 }
 
 // 只在脚手架约定的切片末尾追加。找不到唯一组合位置时拒绝修改，避免破坏手写控制流。
@@ -289,12 +299,19 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 			for _, spec := range gen.Specs {
 				v := spec.(*ast.ValueSpec)
 				if len(v.Names) == 1 && v.Names[0].Name == field && len(v.Values) == 1 {
+					if list != nil {
+						return nil, fmt.Errorf("%s 重复声明 %s", path, field)
+					}
 					list, _ = v.Values[0].(*ast.CompositeLit)
 				}
 			}
 		}
 		if list == nil {
 			return nil, fmt.Errorf("%s 找不到可追加的 %s 声明", path, field)
+		}
+		slice, ok := list.Type.(*ast.ArrayType)
+		if !ok || slice.Len != nil || !packageMember(file, slice.Elt, protocolPlugin, strings.TrimSuffix(field, "s")) {
+			return nil, fmt.Errorf("%s 的 %s 必须是 []plugin.%s", path, field, strings.TrimSuffix(field, "s"))
 		}
 		offset := fset.Position(list.Rbrace).Offset
 		prefix := ""
@@ -305,16 +322,15 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 			}
 		}
 		changes[path] = []byte(string(src[:offset]) + prefix + "\n" + entry + ",\n" + string(src[offset:]))
-		return changes, nil
-	}
-	if !os.IsNotExist(err) {
+	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else {
+		imports := "\"github.com/zane-xin/sparq-protocol/plugin\""
+		if field == "Hooks" || field == "Events" {
+			imports += "; \"github.com/zane-xin/sparq-protocol/capability\""
+		}
+		changes[path] = []byte(fmt.Sprintf("package manifest\nimport (%s)\n\n// %s 声明随插件版本发布的策略，方法绑定由 Tool 维护。\nvar %s=[]plugin.%s{%s,}\n", imports, field, field, strings.TrimSuffix(field, "s"), entry))
 	}
-	imports := "\"github.com/zane-xin/sparq-protocol/plugin\""
-	if field == "Hooks" || field == "Events" {
-		imports += "; \"github.com/zane-xin/sparq-protocol/capability\""
-	}
-	changes[path] = []byte(fmt.Sprintf("package manifest\nimport (%s)\n\n// %s 声明随插件版本发布的策略，方法绑定由 Tool 维护。\nvar %s=[]plugin.%s{%s,}\n", imports, field, field, strings.TrimSuffix(field, "s"), entry))
 	compose := filepath.Join(root, "manifest", "manifest.go")
 	src, err = os.ReadFile(compose)
 	if err != nil {
@@ -327,26 +343,35 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 	}
 	var offset int
 	var param string
+	connected := false
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "Compose" || fn.Recv != nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
+		if !ok || fn.Name.Name != "Compose" || fn.Body == nil || fn.Recv != nil || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
 			continue
 		}
 		param = fn.Type.Params.List[0].Names[0].Name
 		for _, stmt := range fn.Body.List {
+			if connectsDeclaration(file, stmt, param, field) {
+				if connected || offset != 0 {
+					return nil, fmt.Errorf("%s 的 %s 重复接入或在校验之后接入", compose, field)
+				}
+				connected = true
+				continue
+			}
 			found := false
 			conflict := false
 			ast.Inspect(stmt, func(node ast.Node) bool {
 				if call, ok := node.(*ast.CallExpr); ok && appliesMenusTo(call, param) {
 					found = true
 				}
-				if selector, ok := node.(*ast.SelectorExpr); ok {
-					if selector.Sel.Name == "ValidateManifest" {
-						found = true
-					}
-					if selector.Sel.Name == field {
-						conflict = true
-					}
+				if call, ok := node.(*ast.CallExpr); ok && len(call.Args) == 1 && named(call.Args[0], param) && packageMember(file, call.Fun, protocolPlugin, "ValidateManifest") {
+					found = true
+				}
+				if ret, ok := node.(*ast.ReturnStmt); ok && ret != fn.Body.List[len(fn.Body.List)-1] && !returnsEmptyManifest(ret) {
+					conflict = true
+				}
+				if member(node, param, field) || named(node, field) {
+					conflict = true
 				}
 				return true
 			})
@@ -360,6 +385,9 @@ func prepareDeclaration(root, field, entry string) (map[string][]byte, error) {
 				offset = fset.Position(stmt.Pos()).Offset
 			}
 		}
+	}
+	if connected {
+		return changes, nil
 	}
 	if offset == 0 {
 		return nil, fmt.Errorf("%s 缺少唯一的 Compose 校验位置", compose)

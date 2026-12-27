@@ -44,7 +44,20 @@ func SaveIndex(dir string, mode plugin.RuntimeKind) error {
 	if err := os.MkdirAll(filepath.Dir(output), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(output, content, 0644)
+	// 发现进程可能同时读取索引。仅在完整写入后替换旧文件，失败时保留上次可用的内容。
+	temp, err := os.CreateTemp(filepath.Dir(output), ".local-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err = temp.Write(content); err != nil {
+		_ = temp.Close()
+		return err
+	}
+	if err = temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), output)
 }
 
 // IndexedRuntime 只返回参与上一次组合的源码仍然有效时记录的运行方式。

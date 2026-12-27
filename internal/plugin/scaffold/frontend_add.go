@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zane-xin/sparq-tool/internal/plugin/localplugins"
 	"github.com/zane-xin/sparq-tool/internal/plugin/manifest"
 )
 
@@ -105,7 +104,10 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		}
 	}
 
-	mode, _ := localplugins.IndexedRuntime(root)
+	mode, err := scaffoldRuntime(root)
+	if err != nil {
+		return "", err
+	}
 	if _, err := initFrontend(frontendOptions{name: pluginManifest.Code, dir: frontendDir}); err != nil {
 		rollback()
 		return "", err
@@ -133,15 +135,9 @@ func AddFrontend(options FrontendAddOptions) (string, error) {
 		rollback()
 		return "", fmt.Errorf("重新生成插件绑定失败: %w", err)
 	}
-	if err := manifest.WriteGo(generated); err != nil {
+	if err := saveBindings(root, generated, mode); err != nil {
 		rollback()
 		return "", fmt.Errorf("写入插件绑定失败: %w", err)
-	}
-	if mode != "" {
-		if err := localplugins.SaveIndex(root, mode); err != nil {
-			rollback()
-			return "", err
-		}
 	}
 	return frontendDir, nil
 }

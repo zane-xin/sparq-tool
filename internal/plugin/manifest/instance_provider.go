@@ -14,6 +14,7 @@ import (
 	"github.com/zane-xin/sparq-protocol/contracts/notify"
 	"github.com/zane-xin/sparq-protocol/contracts/schema"
 	"github.com/zane-xin/sparq-protocol/site"
+	"github.com/zane-xin/sparq/schema/contract"
 )
 
 // 使用声明本身引用的协议常量。名称来自 Protocol，不能从 Go 标识符猜测线上的 Cap。
@@ -34,6 +35,18 @@ func staticString(file *ast.File, expr ast.Expr, constants map[string]string) st
 			return constants[n.Sel.Name]
 		}
 		switch pkg + "." + n.Sel.Name {
+		case "github.com/zane-xin/sparq/schema/contract.ResourceEventContractVersion":
+			return contract.ResourceEventContractVersion
+		case "github.com/zane-xin/sparq/schema/contract.ResourceCreatedEvent":
+			return contract.ResourceCreatedEvent
+		case "github.com/zane-xin/sparq/schema/contract.ResourceUpdatedEvent":
+			return contract.ResourceUpdatedEvent
+		case "github.com/zane-xin/sparq/schema/contract.ResourceDeletedEvent":
+			return contract.ResourceDeletedEvent
+		case "github.com/zane-xin/sparq/schema/contract.ResourceRestoredEvent":
+			return contract.ResourceRestoredEvent
+		case "github.com/zane-xin/sparq/schema/contract.ResourcePurgedEvent":
+			return contract.ResourcePurgedEvent
 		case "github.com/zane-xin/sparq-protocol/contracts/schema.CapabilityRuntimeExecute":
 			return schema.CapabilityRuntimeExecute
 		case "github.com/zane-xin/sparq-protocol/contracts/schema.CapabilityDesignValidate":
