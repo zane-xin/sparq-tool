@@ -2,6 +2,7 @@ package plugincmd
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -176,7 +177,7 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 	if err := applyPublishVersion(command, sourceDir, state.OriginalVersion, state.TargetVersion); err != nil {
 		return err
 	}
-	fingerprint, err := sourcepack.Fingerprint(sourceDir)
+	fingerprint, err := buildpipeline.SourceFingerprint(command.Context(), sourceDir, buildpipeline.DefaultPublishPlatforms()...)
 	if err != nil {
 		return fmt.Errorf("计算插件源码指纹失败: %w", err)
 	}
@@ -253,11 +254,11 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 			return err
 		}
 	} else {
-		packageResults, err = createPublishPackages(sourceDir, buildResult, platformBinaries)
+		packageResults, err = createPublishPackages(command.Context(), sourceDir, buildResult, platformBinaries)
 		if err != nil {
 			return fmt.Errorf("插件发布前打包失败: %w", err)
 		}
-		afterBuild, err := sourcepack.Fingerprint(sourceDir)
+		afterBuild, err := buildpipeline.SourceFingerprint(command.Context(), sourceDir, buildpipeline.DefaultPublishPlatforms()...)
 		if err != nil {
 			return fmt.Errorf("重新计算插件源码指纹失败: %w", err)
 		}
@@ -276,7 +277,7 @@ func runPluginPublish(command *cobra.Command, args []string, options publishOpti
 	if err := progress.start(7, "打包源码"); err != nil {
 		return err
 	}
-	beforeUpload, err := sourcepack.Fingerprint(sourceDir)
+	beforeUpload, err := buildpipeline.SourceFingerprint(command.Context(), sourceDir, buildpipeline.DefaultPublishPlatforms()...)
 	if err != nil {
 		return fmt.Errorf("上传前计算插件源码指纹失败: %w", err)
 	}
@@ -585,10 +586,10 @@ func publishBuildSummary(result buildpipeline.Result) string {
 	return strings.Join(completed, "、")
 }
 
-func createPublishPackages(sourceDir string, buildResult buildpipeline.Result, binaries []buildpipeline.PlatformBinary) ([]pluginPackageResult, error) {
+func createPublishPackages(ctx context.Context, sourceDir string, buildResult buildpipeline.Result, binaries []buildpipeline.PlatformBinary) ([]pluginPackageResult, error) {
 	results := make([]pluginPackageResult, 0, len(binaries)+1)
 	if len(binaries) == 0 && buildResult.FrontendBuilt {
-		result, err := packagePlugin(pluginPackageOptions{
+		result, err := packagePlugin(ctx, pluginPackageOptions{
 			Dir: sourceDir, Output: "release", DeliveryKind: remotemarketplace.ArtifactKindFrontendBundle,
 			FrontendPath: buildResult.FrontendPath, FrontendOnly: true,
 		})
@@ -598,10 +599,7 @@ func createPublishPackages(sourceDir string, buildResult buildpipeline.Result, b
 		results = append(results, result)
 	}
 	for _, binary := range binaries {
-		if !buildResult.FrontendBuilt {
-			return nil, fmt.Errorf("Managed Remote 发布必须同时构建前端产物")
-		}
-		result, err := packagePlugin(pluginPackageOptions{
+		result, err := packagePlugin(ctx, pluginPackageOptions{
 			Dir: sourceDir, Output: "release", DeliveryKind: remotemarketplace.ArtifactKindManagedRemote,
 			Runtime: "http", TargetOS: binary.Platform.OS, TargetArch: binary.Platform.Arch,
 			BackendPath: binary.Path, FrontendPath: buildResult.FrontendPath,
@@ -612,7 +610,7 @@ func createPublishPackages(sourceDir string, buildResult buildpipeline.Result, b
 		results = append(results, result)
 	}
 	if len(results) == 0 {
-		result, err := packagePlugin(pluginPackageOptions{Dir: sourceDir, Output: "release"})
+		result, err := packagePlugin(ctx, pluginPackageOptions{Dir: sourceDir, Output: "release"})
 		if err != nil {
 			return nil, err
 		}

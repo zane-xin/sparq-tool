@@ -164,7 +164,7 @@ const packageTestManifest = `{"code":"demo","name":"Demo","version":"0.1.0","pro
 
 func recordPackageBuild(t *testing.T, root string, binaries []buildpipeline.PlatformBinary) {
 	t.Helper()
-	if err := buildpipeline.RecordBuild(root, buildpipeline.Result{ManifestPath: filepath.Join(root, "release/manifest.json")}, binaries); err != nil {
+	if err := buildpipeline.RecordBuild(t.Context(), root, buildpipeline.Result{ManifestPath: filepath.Join(root, "release/manifest.json")}, binaries); err != nil {
 		t.Fatal(err)
 	}
 }

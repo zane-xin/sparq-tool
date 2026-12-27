@@ -49,7 +49,7 @@ func BuildPlatforms(ctx context.Context, options PlatformOptions) ([]PlatformBin
 	if err != nil {
 		return nil, err
 	}
-	if err := RecordBuild(options.Dir, Result{}, binaries); err != nil {
+	if err := RecordBuild(ctx, options.Dir, Result{}, binaries); err != nil {
 		return nil, err
 	}
 	return binaries, nil

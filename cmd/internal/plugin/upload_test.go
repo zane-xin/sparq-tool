@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,6 +138,47 @@ func TestPublishCommandBuildsPackagesAndSubmitsPlugin(t *testing.T) {
 	assertPluginVersion(t, root, "1.2.4")
 }
 
+func TestCreatePublishPackagesIncludesOnlyDeclaredGoRunner(t *testing.T) {
+	for _, mode := range []string{"remote", "both", "local"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			writePackageTestFile(t, filepath.Join(root, "plugin.json"), packageTestManifest)
+			path := filepath.Join(root, "release/manifest.json")
+			writePackageTestFile(t, path, fmt.Sprintf(`{"id":"demo","code":"demo","name":"Demo","version":"0.1.0","protocol":{"range":">=0.1.0 <0.2.0"},"runtime":%q}`, mode))
+			binary := filepath.Join(root, "release/bin/linux/amd64/demo")
+			writePackageTestFile(t, binary, "runner")
+			writePackageTestFile(t, filepath.Join(root, "frontend/dist/stale.js"), "旧的前端产物")
+			binaries := []buildpipeline.PlatformBinary{{Platform: buildpipeline.Platform{OS: "linux", Arch: "amd64"}, Path: binary}}
+			recordPackageBuild(t, root, binaries)
+			results, err := createPublishPackages(t.Context(), root, buildpipeline.Result{ManifestPath: path}, binaries)
+			if mode == "local" {
+				if err == nil || !strings.Contains(err.Error(), "远程运行") {
+					t.Fatalf("仅本地插件不应生成托管候选包，得到 %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(results) != 1 || results[0].Kind != remotemarketplace.ArtifactKindManagedRemote {
+				t.Fatalf("纯 Go 候选包 = %+v", results)
+			}
+			archive := results[0].ArchivePath
+			var release struct {
+				Artifacts map[string]string `json:"artifacts"`
+			}
+			if err := json.Unmarshal(packageArchiveFile(t, archive, "release.json"), &release); err != nil {
+				t.Fatal(err)
+			}
+			if _, found := release.Artifacts["frontend"]; found || release.Artifacts["backend"] != "bin/demo" ||
+				string(packageArchiveFile(t, archive, "bin/demo")) != "runner" ||
+				bytes.Contains(packageArchiveFile(t, archive, "checksums.txt"), []byte("stale.js")) {
+				t.Fatalf("纯 Go 交付文件 = %+v", release.Artifacts)
+			}
+		})
+	}
+}
+
 func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) {
 	root := createUploadPlugin(t)
 
@@ -163,7 +205,10 @@ func TestCreatePublishPackagesCombinesFrontendAndPlatformBinaries(t *testing.T) 
 		binaries = append(binaries, buildpipeline.PlatformBinary{Platform: platform, Path: binaryPath})
 	}
 	writeUploadFrontendManifest(t, root, binaries)
-	results, err := createPublishPackages(root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, binaries)
+	if _, err := createPublishPackages(t.Context(), root, buildpipeline.Result{}, binaries); err == nil || !strings.Contains(err.Error(), "前端") {
+		t.Fatalf("混合插件缺少前端产物时应拒绝发布，得到 %v", err)
+	}
+	results, err := createPublishPackages(t.Context(), root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, binaries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +235,7 @@ func TestCreatePublishPackagesKeepsFrontendBundleForFrontendOnlyPlugin(t *testin
 		t.Fatal(err)
 	}
 	writeUploadFrontendManifest(t, root, nil)
-	results, err := createPublishPackages(root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, nil)
+	results, err := createPublishPackages(t.Context(), root, buildpipeline.Result{FrontendBuilt: true, FrontendPath: frontendPath}, nil)
 	if err != nil || len(results) != 1 || results[0].Kind != "frontend_bundle" {
 		t.Fatalf("results = %+v, error = %v", results, err)
 	}

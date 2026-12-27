@@ -84,7 +84,7 @@ func Build(ctx context.Context, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := RecordBuild(options.Dir, result, nil); err != nil {
+	if err := RecordBuild(ctx, options.Dir, result, nil); err != nil {
 		return Result{}, err
 	}
 	return result, nil

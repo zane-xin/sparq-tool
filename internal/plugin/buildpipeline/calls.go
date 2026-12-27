@@ -56,7 +56,8 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || !entry.Type().IsRegular() {
 			return nil
 		}
-		file, err := parser.ParseFile(set, path, nil, parser.SkipObjectResolution)
+		// 同一文件中的局部变量可以遮蔽导入别名，保留语法树的声明关联以区分两者。
+		file, err := parser.ParseFile(set, path, nil, 0)
 		if err != nil {
 			return err
 		}
@@ -65,21 +66,20 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 			return err
 		}
 		constants := map[string]string{}
-		handlesSettings := false
+		imports := map[string]string{}
 		for _, imp := range file.Imports {
 			path, _ := strconv.Unquote(imp.Path.Value)
 			alias := filepath.Base(path)
 			if imp.Name != nil {
 				alias = imp.Name.Name
 			}
+			imports[alias] = path
 			switch path {
 			case "github.com/zane-xin/sparq-protocol/contracts/schema":
 				constants[alias+".CapabilityRuntimeExecute"] = schema.CapabilityRuntimeExecute
 			case "github.com/zane-xin/sparq-protocol/contracts/settings":
 				constants[alias+".CapabilityGetValues"] = settings.CapabilityGetValues
 				constants[alias+".CapabilityGetInstanceValues"] = settings.CapabilityGetInstanceValues
-			case "github.com/zane-xin/sparq-protocol/facades/settings":
-				handlesSettings = true
 			}
 		}
 		for _, node := range file.Decls {
@@ -116,22 +116,33 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 			var value ast.Expr
 			switch site.Function {
 			case "Call":
-				if len(call.Args) >= 4 {
+				switch callOwner(selector.X, imports) {
+				case sdkPath, platformPluginPath:
+					if len(call.Args) != 4 && len(call.Args) != 5 {
+						return true
+					}
 					value = call.Args[len(call.Args)-2]
 					if len(call.Args) == 5 {
 						site.Target = selectorField(call.Args[2], "Plugin", constants)
 					}
-				}
-				if len(call.Args) == 2 {
+				case sdkPath + ".Caller", sdkPath + ".CallerFunc", sdkPath + ".ResolvedTarget":
+					if len(call.Args) != 2 {
+						return true
+					}
 					site.Capability = selectorField(call.Args[1], "Capability", constants)
+				default:
+					return true
 				}
 			case "Invoke", "CallTarget":
-				if len(call.Args) == 3 {
-					site.Target = selectorField(call.Args[1], "Plugin", constants)
-					site.Capability = selectorField(call.Args[2], "Capability", constants)
+				owner := callOwner(selector.X, imports)
+				if len(call.Args) != 3 || site.Function == "Invoke" && owner != platformPluginPath+".Caller" ||
+					site.Function == "CallTarget" && owner != sdkPath+".TargetedCaller" {
+					return true
 				}
+				site.Target = selectorField(call.Args[1], "Plugin", constants)
+				site.Capability = selectorField(call.Args[2], "Capability", constants)
 			case "GetValues", "GetInstanceValues":
-				if !handlesSettings {
+				if callOwner(selector.X, imports) != settingsPath+".Client" {
 					return true
 				}
 				if site.Function == "GetValues" {
@@ -140,9 +151,10 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 					site.Capability = settings.CapabilityGetInstanceValues
 				}
 			case "NewRequest", "NewRequestFromName":
-				if len(call.Args) == 2 {
-					value = call.Args[0]
+				if callOwner(selector.X, imports) != sdkPath || len(call.Args) != 2 {
+					return true
 				}
+				value = call.Args[0]
 			default:
 				return true
 			}
@@ -163,6 +175,90 @@ func CallReport(root string, item manifest.Manifest) ([]byte, error) {
 		return nil, err
 	}
 	return append(content, '\n'), nil
+}
+
+const (
+	sdkPath            = "github.com/zane-xin/sparq-protocol/sdk"
+	platformPluginPath = "github.com/zane-xin/sparq-platform/plugin"
+	settingsPath       = "github.com/zane-xin/sparq-protocol/facades/settings"
+)
+
+// callOwner 从导入路径、形参和结构体字段识别调用方。外部封装没有足够信息时不猜测具体能力。
+func callOwner(expr ast.Expr, imports map[string]string) string {
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		if x.Obj == nil {
+			return imports[x.Name]
+		}
+		switch decl := x.Obj.Decl.(type) {
+		case *ast.Field:
+			return callOwner(decl.Type, imports)
+		case *ast.ValueSpec:
+			if decl.Type != nil {
+				return callOwner(decl.Type, imports)
+			}
+			if len(decl.Values) == 1 {
+				return callerResult(decl.Values[0], imports)
+			}
+		case *ast.AssignStmt:
+			if len(decl.Rhs) == 1 {
+				return callerResult(decl.Rhs[0], imports)
+			}
+		}
+	case *ast.StarExpr:
+		return callOwner(x.X, imports)
+	case *ast.SelectorExpr:
+		id, ok := x.X.(*ast.Ident)
+		if !ok {
+			return ""
+		}
+		if id.Obj == nil {
+			return imports[id.Name] + "." + x.Sel.Name
+		}
+		receiver, ok := id.Obj.Decl.(*ast.Field)
+		if !ok {
+			return ""
+		}
+		typ := receiver.Type
+		if ptr, ok := typ.(*ast.StarExpr); ok {
+			typ = ptr.X
+		}
+		name, ok := typ.(*ast.Ident)
+		if !ok || name.Obj == nil {
+			return ""
+		}
+		spec, ok := name.Obj.Decl.(*ast.TypeSpec)
+		if !ok {
+			return ""
+		}
+		if structure, ok := spec.Type.(*ast.StructType); ok {
+			for _, field := range structure.Fields.List {
+				for _, fieldName := range field.Names {
+					if fieldName.Name == x.Sel.Name {
+						return callOwner(field.Type, imports)
+					}
+				}
+			}
+		}
+	case *ast.CallExpr:
+		return callerResult(x, imports)
+	}
+	return ""
+}
+
+// 同时支持构造后保存到局部变量和直接链式调用。
+func callerResult(expr ast.Expr, imports map[string]string) string {
+	if call, ok := expr.(*ast.CallExpr); ok {
+		if method, ok := call.Fun.(*ast.SelectorExpr); ok {
+			if pkg, ok := method.X.(*ast.Ident); ok && pkg.Obj == nil && imports[pkg.Name] == settingsPath && method.Sel.Name == "New" {
+				return settingsPath + ".Client"
+			}
+			if method.Sel.Name == "Caller" && callOwner(method.X, imports) == "github.com/zane-xin/sparq-protocol/plugin.Runtime" {
+				return sdkPath + ".Caller"
+			}
+		}
+	}
+	return ""
 }
 
 func selectorField(expr ast.Expr, field string, constants map[string]string) string {

@@ -204,12 +204,12 @@ func stagePackage(stagingDir string, sourceDir string, metadata pluginPackageMet
 	}
 	artifacts.Backend = backend
 	frontend := ""
-	if metadata.DeliveryKind == "" || metadata.FrontendOnly || metadata.DeliveryKind == DeliveryKindManagedRemote {
+	if metadata.DeliveryKind == "" || metadata.FrontendPath != "" {
 		frontend, err = copyFrontendOutput(stagingDir, sourceDir, metadata.FrontendPath, copied)
 		if err != nil {
 			return stagedRelease{}, err
 		}
-		if (metadata.DeliveryKind == DeliveryKindFrontendBundle || metadata.DeliveryKind == DeliveryKindManagedRemote) && frontend == "" {
+		if metadata.DeliveryKind != "" && frontend == "" {
 			return stagedRelease{}, fmt.Errorf("%s 交付包缺少前端构建产物", metadata.DeliveryKind)
 		}
 	}
@@ -324,8 +324,22 @@ func validateDelivery(metadata pluginPackageMetadata) error {
 			return fmt.Errorf("前端交付包不能包含 Runtime、目标平台或后端文件")
 		}
 	case DeliveryKindManagedRemote:
-		if metadata.Runtime != "http" || metadata.TargetOS == "" || metadata.TargetArch == "" || metadata.BackendPath == "" || metadata.FrontendPath == "" || metadata.FrontendOnly {
-			return fmt.Errorf("Managed Remote 交付包必须包含 Runtime、目标平台、后端文件和前端构建产物")
+		if metadata.Runtime != "http" || metadata.TargetOS == "" || metadata.TargetArch == "" || metadata.BackendPath == "" || metadata.FrontendOnly {
+			return fmt.Errorf("Managed Remote 交付包必须包含 Runtime、目标平台和后端文件")
+		}
+		// 是否交付前端以构建清单为准，纯 Go 插件不会收录历史构建留下的目录。
+		var declaration plugin.Manifest
+		if err := json.Unmarshal(metadata.ManifestJSON, &declaration); err != nil {
+			return fmt.Errorf("解析 Managed Remote 插件清单: %w", err)
+		}
+		if !declaration.Runtime.Supports(plugin.RuntimeRemote) {
+			return fmt.Errorf("Managed Remote 清单必须声明支持远程运行")
+		}
+		if declaration.Frontend != nil && metadata.FrontendPath == "" {
+			return fmt.Errorf("Managed Remote 清单声明了前端，必须包含前端构建产物")
+		}
+		if declaration.Frontend == nil && metadata.FrontendPath != "" {
+			return fmt.Errorf("Managed Remote 清单未声明前端，不能附带前端构建产物")
 		}
 	default:
 		return fmt.Errorf("不支持的插件交付类型 %q", metadata.DeliveryKind)

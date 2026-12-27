@@ -141,13 +141,22 @@ st make:event-listener AuditOrders --target "shop:order.*"
 
 精确监听器引用定义方的 `contract/` 公开类型。Tool 从方法签名提取 Hook 输入、补丁和 Event 载荷，以完整 Go 导入路径加类型名作为引用。版本跟随声明中的 `Version`，默认 `v1`。同一插件的精确监听在生成时与定义核对，跨插件在宿主装配时比对。通配事件接收 `events.Envelope`，不绑定固定载荷。
 
-当前生成器有以下限制。
+未带插件前缀的精确事件优先匹配本插件。没有同名声明时，`st make:event-listener Index --target resource.created` 使用 Sparq 的 `schema/contract.RecordCreatedPayload` 和契约版本 `1.0.0`。Tool 直接读取 Sparq 的公开类型和常量，检查创建、更新、删除、恢复和永久清理五种资源事件。其他宿主事件的定义、可见性和契约由宿主登记时核对。显式指定本插件前缀的事件必须由本插件声明。
 
-- 扩展已有的 `manifest/jobs.go` 时，确认 `Compose` 引用了 `Jobs`，并核对 `bootstrap/registry_gen.go` 中的任务绑定。声明未参与组合时，命令仍可能成功。若开发索引已经过期，运行 `st manifest generate plugin.json` 更新索引。
-- Job、Schedule、Hook 和 Event 的带接收器方法可能在每次执行时使用新建的零值对象，已装配的业务依赖不会自动传入。Job 参数应使用具名业务类型，`any` 会产生错误的类型引用。
-- 无插件前缀的宿主公开目标（如 `resource.created`）会被当作本插件的定义检查，生成可能失败。生命周期校验还可能把辅助类型的同名方法计入实际实例，请核对 `Register` 返回的实例实现了所声明的阶段。
+**有业务依赖的处理器**　Job、Schedule、Hook 和 Event 可以使用包函数，也可以在 `bootstrap.Register` 中装配处理器，并把指针传给生成的绑定。同一类型只传一个实例，供该类型的全部方法共用。例如，`app/job` 的 `New` 返回 `*job.Worker` 时，在原有的注册位置写入如下代码。
 
-新增声明时，工具寻找唯一的追加位置，找不到或文件已存在时保留手写实现。创建后在 `manifest/` 修改策略，重新生成绑定。方法不存在、签名不符和重复绑定都需要先修复。
+```go
+worker := job.New(issue)
+if err := registerGenerated(runtime, declaration, worker); err != nil {
+    return nil, err
+}
+```
+
+已有可变 Provider 参数的插件将接收器放在 Provider 之前，例如 `registerGenerated(runtime, worker, providers...)`。Tool 按调用顺序生成强类型参数。接收器来源无法确定时会报告缺少的类型。Job 可接收一个具名的具体业务参数或其指针。使用 `any`、接口、预定义类型或无法定位的类型时，生成命令会指出对应的方法和参数。
+
+**追加声明与更新索引**　已有 `manifest/jobs.go` 时，Tool 会核对 `Compose` 中的 `Jobs`。直接赋值、`slices.Clone(Jobs)` 或 `append(base.Jobs, Jobs...)` 只需接入一次。未接入时，工具在唯一的校验位置之前追加。手写控制流导致接入位置不确定时，命令会报告错误并保留原文件。
+
+`make:*` 在生成绑定后更新开发索引。原索引过期时，工具可识别 `Compose` 对 `base.Runtime` 的直接常量赋值。动态计算运行方式的插件需先运行 `st manifest generate plugin.json` 导出完整清单，再执行创建命令。
 
 ### manifest validate 与 manifest generate
 
@@ -160,7 +169,7 @@ st manifest generate plugin.json --check
 ```
 
 - `validate` 检查包信息和前端声明格式。纯前端插件还会校验组合后的协议清单。
-- `generate` 根据 Go 声明更新 `bootstrap/registry_gen.go` 和所需的 Provider 绑定，再执行根包 `Manifest()` 校验结果并刷新开发索引。只对可信插件运行该命令。采用手工装配且没有生成目标的插件仍会刷新索引。
+- `generate` 根据 Go 声明更新 `bootstrap/registry_gen.go` 和所需的 Provider 绑定，再执行根包 `Manifest()` 校验结果并刷新开发索引。声明了可选生命周期阶段时，工具逐一核对 `bootstrap.Register` 成功返回的具体实例及其方法集。辅助类型的同名方法不会满足声明。应返回可判断的具体类型，或通过返回具体类型的构造函数创建实例。只对可信插件运行该命令。采用手工装配且没有生成目标的插件仍会刷新索引。
 - `generate --check` 比对现有 Go 绑定与声明，缺失或过期时返回错误。它既不写入绑定，也不刷新索引。
 - 纯前端插件执行 `generate` 时只校验声明。完整发布清单由 `plugin build` 输出。
 
@@ -335,7 +344,7 @@ sparq-tool plugin build [path] --target all|go|frontend
 
 完整构建先生成前端资源摘要，再更新和检查 Go 绑定，运行测试并按需生成 Runner。工具校验组合后的协议清单并输出 `release/manifest.json` 和本次构建摘要 `release/build.json`。纯前端直接组合包信息和前端产物。混合插件单独构建前端或后端后需执行 `--target all` 才能打包。
 
-Go 插件另生成 `release/calls.json`。报告列出可识别的调用位置、Cap 和明确指定的目标，动态名称标为待核对。报告随审核源码单独归档，不参与运行授权和启停依赖判定。
+Go 插件另生成 `release/calls.json`。工具根据实际导入路径和同一文件中可识别的接收器类型，记录 SDK 调用位置、Cap 和明确指定的目标。动态名称或动态目标标为待核对。跨文件和外部依赖中的封装调用仍需人工核对。报告随审核源码单独归档，不参与运行授权和启停依赖判定。
 
 插件根目录可以使用 `sparq.build.yaml` 覆盖默认约定：
 
@@ -544,7 +553,7 @@ sparq-tool plugin package [path] [--manifest-json <path>]
 
 本地包包含 `plugin.json`、`manifest.json`、`release.json`、`checksums.txt` 和本次构建的交付文件。纯前端生成 `frontend_bundle`。默认读取 `release/manifest.json`，`--manifest-json` 指定的清单也须与本次构建摘要一致。工具核对源码、完整清单、Runner 和前端资源摘要，版本相同且内容有变化时仍需重新构建。打包不运行项目源码。
 
-构建摘要只覆盖插件目录内的源码。若只改了目录外的本地 Go 依赖，旧 Runner 可能仍能通过打包校验。此时请重新构建插件，发布时避免复用旧候选包。带 Remote Runner 的 `plugin publish` 目前还要求前端产物，纯 Go 插件即使本地打包成功，也会在生成托管发布候选包时失败。
+工具通过 `go list -deps` 解析工作区和本地 `replace` 模块。参与清单导出或 Runner 编译的本地依赖源码与嵌入文件一旦改变，需重新构建。跨平台发布还会按目标平台和构建标签核对依赖。目录外的文件只参与构建摘要和发布缓存校验，不会加入插件源码包。
 
 包含后端和前端的包内结构如下。
 
@@ -590,7 +599,7 @@ sparq-tool plugin publish [path] --version 2.0.0-beta.1
 
 命令先检查 Auth Profile，保存本地恢复状态并执行远程发布预检。预检通过后，版本有变化时才原子写回 `plugin.json`。工具清理旧的 `release/manifest.json`，按需更新 Go 绑定，未命中候选包缓存时执行完整构建。
 
-纯前端生成一个 `frontend_bundle`。Remote Runner 和前端共同交付时，工具按 Linux、macOS、Windows 的 amd64/arm64 六个平台生成 `managed_remote` 组合包。没有前端和 Remote Runner 时生成一个 `plugin_package` 兼容候选包。工具创建或恢复上传会话，补传候选包并调用 finalize。平台返回的版本、来源摘要、候选摘要和交付目标必须与本地结果一致。
+纯前端生成一个 `frontend_bundle`。有 Remote Runner 时，工具按 Linux、macOS、Windows 的 amd64/arm64 六个平台分别生成 `managed_remote`。每个包包含对应平台的 Runner。清单声明了前端时，每个包还须包含本次构建的前端产物。没有前端和 Remote Runner 时生成一个 `plugin_package` 兼容候选包。工具创建或恢复上传会话，补传候选包并调用 finalize。平台返回的版本、来源摘要、候选摘要和交付目标必须与本地结果一致。
 
 `plugin.json` 是应用代码、版本号和 Sparq 兼容约束的唯一事实来源。版本一旦写入，即使构建、打包或上传失败也不会自动回滚，命令也不会创建 Git commit 或 tag；再次执行会从 `$SPARQ_HOME/sparq-tool/publish-state/` 恢复同一目标版本，不会重复 bump。首个版本可以不填版本说明；已有其他版本时必须使用 `-m/--message`。发布固定使用认证配置中的当前 profile，幂等键由本地发布会话自动生成和维护，不提供命令行覆盖。
 

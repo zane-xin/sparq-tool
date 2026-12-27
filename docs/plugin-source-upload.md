@@ -23,7 +23,7 @@ sparq-tool plugin publish [path]
 
 1. 检查 Profile，保存目标版本和本地恢复状态。平台预检通过且版本有变化时，更新 `plugin.json` 的 `version`。
 2. 清理旧的构建清单，按需更新 Go 注册绑定。未命中候选缓存时执行完整构建，生成并校验 `release/manifest.json`。
-3. 准备候选包。纯前端生成一个 `frontend_bundle`，Remote Runner 与前端一同交付时为六个平台生成 `managed_remote`。当前纯 Go Remote 插件会因缺少前端产物而无法发布。没有前端和 Remote Runner 时生成一个 `plugin_package`。
+3. 准备候选包。纯前端生成一个 `frontend_bundle`。有 Remote Runner 时为六个平台分别生成 `managed_remote`，仅在清单声明前端时要求同时交付前端产物。没有前端和 Remote Runner 时生成一个 `plugin_package`。
 4. 生成临时 `tar.gz` 审核源码包并计算 SHA-256。
 5. 上传源码包并取得 `source_upload_id` 和平台记录的源码 SHA-256。
 6. 逐个上传第 3 步的候选包，绑定同一源码上传记录和源码摘要。

@@ -1,6 +1,7 @@
 package buildpipeline
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
@@ -8,10 +9,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/zane-xin/sparq-protocol/plugin"
 	"github.com/zane-xin/sparq-tool/internal/artifact/checksum"
-	"github.com/zane-xin/sparq-tool/internal/plugin/sourcepack"
 )
 
 // 构建摘要只用于本机打包对账，不能作为运行时的插件身份，也不随制品分发。
@@ -20,18 +21,19 @@ type buildDigests struct {
 	Source   string            `json:"source"`
 	Manifest string            `json:"manifest"`
 	Binaries map[string]string `json:"binaries"`
+	Targets  []Platform        `json:"targets,omitempty"`
 }
 
-func buildInputs(root string, body []byte) (buildDigests, error) {
-	source, err := sourcepack.Fingerprint(root)
+func buildInputs(ctx context.Context, root string, body []byte, targets []Platform) (buildDigests, error) {
+	source, err := SourceFingerprint(ctx, root, targets...)
 	if err != nil {
 		return buildDigests{}, err
 	}
 	sum := sha256.Sum256(body)
-	return buildDigests{Source: source.SHA256, Manifest: hex.EncodeToString(sum[:]), Binaries: map[string]string{}}, nil
+	return buildDigests{Source: source.SHA256, Manifest: hex.EncodeToString(sum[:]), Binaries: map[string]string{}, Targets: targets}, nil
 }
 
-func readBuildInputs(root string, body []byte) (buildDigests, error) {
+func readBuildInputs(ctx context.Context, root string, body []byte) (buildDigests, error) {
 	previous, err := os.ReadFile(filepath.Join(root, "release", "build.json"))
 	if err != nil {
 		return buildDigests{}, fmt.Errorf("读取构建摘要失败，请运行 st plugin build --target all: %w", err)
@@ -40,7 +42,7 @@ func readBuildInputs(root string, body []byte) (buildDigests, error) {
 	if err := json.Unmarshal(previous, &digest, json.RejectUnknownMembers(true)); err != nil {
 		return buildDigests{}, err
 	}
-	current, err := buildInputs(root, body)
+	current, err := buildInputs(ctx, root, body, digest.Targets)
 	if err != nil {
 		return buildDigests{}, err
 	}
@@ -51,7 +53,7 @@ func readBuildInputs(root string, body []byte) (buildDigests, error) {
 }
 
 // RecordBuild 记录构建器实际生成的 Runner，避免同版本包误用旧文件或其他平台的二进制。
-func RecordBuild(root string, result Result, platforms []PlatformBinary) error {
+func RecordBuild(ctx context.Context, root string, result Result, platforms []PlatformBinary) error {
 	if result.ManifestPath == "" && len(platforms) == 0 {
 		return nil
 	}
@@ -65,14 +67,24 @@ func RecordBuild(root string, result Result, platforms []PlatformBinary) error {
 		return err
 	}
 	var digest buildDigests
-	if result.ManifestPath != "" {
-		digest, err = buildInputs(root, body)
-	} else {
-		digest, err = readBuildInputs(root, body)
+	if result.ManifestPath == "" {
+		digest, err = readBuildInputs(ctx, root, body)
+		if err != nil {
+			return err
+		}
 	}
+	targets := digest.Targets
+	for _, binary := range platforms {
+		if binary.Platform.OS != "" && !slices.Contains(targets, binary.Platform) {
+			targets = append(targets, binary.Platform)
+		}
+	}
+	previous := digest.Binaries
+	digest, err = buildInputs(ctx, root, body, targets)
 	if err != nil {
 		return err
 	}
+	maps.Copy(digest.Binaries, previous)
 	if result.BinaryPath != "" {
 		platforms = append(platforms, PlatformBinary{Path: result.BinaryPath})
 	}
@@ -95,8 +107,8 @@ func RecordBuild(root string, result Result, platforms []PlatformBinary) error {
 }
 
 // VerifyBuild 以打包将实际复制的文件为准。前端文件列表连同摘要须完全一致，新增或删除文件也会使清单过期。
-func VerifyBuild(root string, body []byte, value plugin.Manifest, backend, frontend string) error {
-	digest, err := readBuildInputs(root, body)
+func VerifyBuild(ctx context.Context, root string, body []byte, value plugin.Manifest, backend, frontend string) error {
+	digest, err := readBuildInputs(ctx, root, body)
 	if err != nil {
 		return err
 	}

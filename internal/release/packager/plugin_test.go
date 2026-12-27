@@ -132,7 +132,7 @@ func TestPackagePluginCreatesManagedRemoteArchive(t *testing.T) {
 
 	result, err := PackagePlugin(PluginPackageOptions{
 		SourceDir: root, OutputDir: filepath.Join(root, "release"), Code: "cms", Name: "CMS", Version: "1.2.3",
-		ManifestJSON: []byte(`{"code":"cms","version":"1.2.3"}`), DeliveryKind: DeliveryKindManagedRemote,
+		ManifestJSON: []byte(`{"code":"cms","version":"1.2.3","runtime":"remote","frontend":{"host_api":"v1"}}`), DeliveryKind: DeliveryKindManagedRemote,
 		Runtime: "http", TargetOS: "linux", TargetArch: "amd64", BackendPath: backend, FrontendPath: frontend,
 	})
 	if err != nil {
@@ -162,13 +162,13 @@ func TestPackagePluginCreatesManagedRemoteArchive(t *testing.T) {
 	}
 }
 
-func TestPackagePluginRejectsManagedRemoteWithoutFrontend(t *testing.T) {
+func TestPackagePluginRejectsManagedRemoteMissingDeclaredFrontend(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "plugin.json"), cmsSourceManifest)
 	backend := filepath.Join(root, "cms")
 	writeFile(t, backend, "binary")
 	_, err := PackagePlugin(PluginPackageOptions{
-		SourceDir: root, Code: "cms", Version: "1.2.3", ManifestJSON: []byte(`{"code":"cms"}`),
+		SourceDir: root, Code: "cms", Version: "1.2.3", ManifestJSON: []byte(`{"code":"cms","runtime":"both","frontend":{"host_api":"v1"}}`),
 		DeliveryKind: DeliveryKindManagedRemote, Runtime: "http", TargetOS: "linux", TargetArch: "amd64", BackendPath: backend,
 	})
 	if err == nil || !strings.Contains(err.Error(), "前端构建产物") {

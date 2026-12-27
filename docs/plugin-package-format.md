@@ -123,9 +123,9 @@ cms-0.1.0.tar.gz
 - `protocol.range` 沿用 `plugin.json` 中的同名兼容范围。
 - `artifacts.manifest`：稳定协议清单路径，固定为 `manifest.json`。
 - `artifacts.backend`：后端可执行文件路径；纯前端插件可为空。
-- `artifacts.frontend`：前端构建产物目录；无前端 entry 时可为空。
+- `artifacts.frontend` 指向前端构建产物目录。清单未声明前端时省略此字段。
 - `delivery.kind`：发布候选变体。当前支持 `frontend_bundle` 和 `managed_remote`；未设置时表示兼容整包。
-- `delivery.runtime`：`managed_remote` 固定为 `http`，并且必须同时包含后端和前端构建产物。
+- `managed_remote` 的 `delivery.runtime` 固定为 `http`，必须包含后端可执行文件。清单声明了前端时，还须包含前端构建产物。
 - `delivery.target_os/target_arch`：Remote Runner 的目标平台；前端包为空。
 - `source_files` 列出 `plugin.json` 和可选的 `frontend/manifest.json`。
 - `created_at`：构建时间，使用 UTC RFC3339。未由受控构建环境显式提供时固定为 Unix Epoch，避免同一源码和构建产物重复打包后产生不同 SHA-256。
@@ -167,7 +167,7 @@ cms-0.1.0.tar.gz
 bin/<plugin-code>
 ```
 
-每个 `managed_remote` 只包含一个目标平台的可执行文件和同版本的前端构建产物，后端统一为 `bin/<plugin-code>`；Windows 文件为 `bin/<plugin-code>.exe`。目标平台记录在 `release.json.delivery`，不从包内目录猜测。
+每个 `managed_remote` 只包含一个目标平台的可执行文件。Linux 和 macOS 使用 `bin/<plugin-code>`，Windows 使用 `bin/<plugin-code>.exe`。目标平台记录在 `release.json.delivery`。纯 Go 插件的交付包中没有 `frontend/` 目录。
 
 ### `frontend/`
 

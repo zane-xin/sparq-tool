@@ -1,6 +1,7 @@
 package plugincmd
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -28,7 +29,7 @@ func newPackageCommand() *cobra.Command {
 			if len(args) > 0 {
 				dir = args[0]
 			}
-			result, err := packagePlugin(pluginPackageOptions{Dir: dir, Output: output, ManifestJSON: manifestJSON})
+			result, err := packagePlugin(command.Context(), pluginPackageOptions{Dir: dir, Output: output, ManifestJSON: manifestJSON})
 			if err != nil {
 				return err
 			}
@@ -64,7 +65,7 @@ type pluginPackageResult struct {
 	TargetArch   string
 }
 
-func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
+func packagePlugin(ctx context.Context, options pluginPackageOptions) (pluginPackageResult, error) {
 	dir := commandDefault(strings.TrimSpace(options.Dir), ".")
 	output := commandDefault(strings.TrimSpace(options.Output), "release")
 	root, err := filepath.Abs(dir)
@@ -75,7 +76,7 @@ func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
 	if err != nil {
 		return pluginPackageResult{}, err
 	}
-	manifestJSON, err := packageManifestJSON(item, root, options)
+	manifestJSON, err := packageManifestJSON(ctx, item, root, options)
 	if err != nil {
 		return pluginPackageResult{}, err
 	}
@@ -113,7 +114,7 @@ func packagePlugin(options pluginPackageOptions) (pluginPackageResult, error) {
 	}, nil
 }
 
-func packageManifestJSON(item manifest.Manifest, root string, options pluginPackageOptions) ([]byte, error) {
+func packageManifestJSON(ctx context.Context, item manifest.Manifest, root string, options pluginPackageOptions) ([]byte, error) {
 	source := strings.TrimSpace(options.ManifestJSON)
 	if source == "" {
 		source = filepath.Join(root, "release", "manifest.json")
@@ -151,12 +152,13 @@ func packageManifestJSON(item manifest.Manifest, root string, options pluginPack
 			}
 		}
 	}
-	if frontend == "" {
+	// 发布矩阵只交付本次构建结果，不能从旧的默认目录补出一个前端。
+	if frontend == "" && options.DeliveryKind != packager.DeliveryKindManagedRemote {
 		if path := filepath.Join(root, "frontend", "dist"); isPackageDirectory(path) {
 			frontend = path
 		}
 	}
-	if err := buildpipeline.VerifyBuild(root, payload, value, backend, frontend); err != nil {
+	if err := buildpipeline.VerifyBuild(ctx, root, payload, value, backend, frontend); err != nil {
 		return nil, err
 	}
 	result, err := json.Marshal(value, jsontext.WithIndentPrefix(""), jsontext.WithIndent("  "), json.Deterministic(true))
