@@ -98,7 +98,7 @@ sparq-tool schema design ./plugins/sparq-plugins-cms --output schema/article.sch
 - Go 插件的 Schema Resource 贡献声明片段。
 - 前端规范化和后端 Schema 校验结果。
 
-不通过拖拽结果生成 Go Service、Repository、数据库迁移或 `ResourceExecutionPlan`。这些内容依赖业务领域规则、`migration_owner` 和 Runtime 边界，必须由插件开发者和 `sparq-schema` 相关实现维护。
+不通过拖拽结果生成 Go Service、Repository、数据库迁移或 `dispatch.Plan`。这些内容依赖业务规则、主表迁移开关 `migrate` 和 Runtime 边界，由插件开发者和 Sparq 的 Schema 模块维护。
 
 进入实现前需要确认：
 

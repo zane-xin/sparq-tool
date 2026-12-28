@@ -4,9 +4,9 @@ const goModTemplate = `module {{ .Module }}
 
 go 1.27.0
 
-require github.com/zane-xin/sparq v0.18.0
-require github.com/zane-xin/sparq-protocol v0.18.0
-{{ if .HasHTTP }}require github.com/zane-xin/sparq-platform v0.18.0
+require github.com/zane-xin/sparq v0.19.0
+require github.com/zane-xin/sparq-protocol v0.19.0
+{{ if .HasHTTP }}require github.com/zane-xin/sparq-platform v0.19.0
 {{ end }}
 `
 
