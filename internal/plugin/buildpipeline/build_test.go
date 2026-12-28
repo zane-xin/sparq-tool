@@ -412,3 +412,18 @@ func writeFile(t *testing.T, root, relative, body string) {
 		t.Fatal(err)
 	}
 }
+
+func TestResolveManifestRejectsUnknownResourceRuntimeFields(t *testing.T) {
+	root := createPlugin(t, true, false)
+	path := filepath.Join(root, manifest.DefaultFileName)
+	item, err := manifest.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolveManifest(t.Context(), root, path, item, func(context.Context, string) ([]byte, error) {
+		return []byte(`{"contributions":{"schema_resources":[{"resource":"demo.post","obsolete_runtime":"plugin"}]}}`), nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "obsolete_runtime") {
+		t.Fatalf("完整清单中未知资源字段未被拒绝: %v", err)
+	}
+}

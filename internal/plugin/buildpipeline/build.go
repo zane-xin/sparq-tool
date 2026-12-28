@@ -227,7 +227,7 @@ func resolveManifest(ctx context.Context, root, manifestPath string, item manife
 		if err != nil {
 			return protocolplugin.Manifest{}, err
 		}
-		if err := json.Unmarshal(payload, &complete); err != nil {
+		if err := json.Unmarshal(payload, &complete, json.RejectUnknownMembers(true)); err != nil {
 			return protocolplugin.Manifest{}, fmt.Errorf("解析插件完整 Manifest 输出失败: %w", err)
 		}
 		frontend := func(v protocolplugin.Manifest) ([]byte, error) {
