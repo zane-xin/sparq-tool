@@ -57,7 +57,7 @@ func TestInitPluginCreatesMinimalScaffoldInTargetDirectory(t *testing.T) {
 	assertFileContains(t, target, "README.md", "manifest generate plugin.json --check")
 	assertFileExcludes(t, target, "README.md", ".hello", "GET /hello", "internal/register.go")
 	assertFileContains(t, target, "go.mod", "module sparq.xin/sparq-plugins-notification-email")
-	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.21.0")
+	assertFileContains(t, target, "go.mod", "require github.com/zane-xin/sparq-protocol v0.22.0")
 	assertFileContains(t, target, "bootstrap.go", `"sparq.xin/sparq-plugins-notification-email/bootstrap"`)
 	assertFileContains(t, target, "bootstrap.go", "//go:embed plugin.json\nvar declarations embed.FS")
 	assertFileContains(t, target, "bootstrap.go", "return plugin.MustCompose(declarations, bootstrap.ComposeManifest)")
@@ -210,7 +210,7 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 		t.Fatalf("frontend = %q", frontend)
 	}
 	assertFileExists(t, target, filepath.Join("frontend", "package.json"))
-	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.12.0"`)
+	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.13.0"`)
 	assertFileExcludes(t, target, "manifest/manifest.go", "Frontend")
 	assertFileContains(t, target, "frontend/manifest.json", "host_api")
 	expected := strings.Replace(original, "//go:embed plugin.json", "//go:embed plugin.json frontend/*.json", 1)
