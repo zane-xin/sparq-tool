@@ -17,6 +17,8 @@ func (d *declaration) contractField(name string) *capability.SchemaRef {
 	switch name {
 	case "Input":
 		return &d.Input
+	case "Output":
+		return &d.Output
 	case "Patch":
 		return &d.Patch
 	case "Payload":

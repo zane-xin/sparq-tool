@@ -199,6 +199,12 @@ sparq.dev.example.yaml       # 联调配置模板
 
 在插件根目录使用 [make 命令](docs/commands.md) 添加能力、任务、计划、Hook、事件及监听器。修改声明或处理器签名后执行 `st manifest generate plugin.json`，CI 可用 `--check` 检查漂移。Local 和 Remote 使用同一份组合结果。Go 插件的公开业务契约放在 `contract/`，前端工程可在 `frontend/` 内独立安装依赖、开发和构建。
 
+提供服务的 Go 插件在 `manifest.Compose` 中组合 `Caps` 和 Settings 配置定义，再调用 `plugin.DeclareServices`。生成器在匹配处理器前解析参与组合的 `storage.Driver{}`、`services.Notification{}` 和 `services.Extension{}`，局部编码用静态字符串或可解析的常量声明。
+
+- 固定契约的默认驱动沿用插件编码。声明 `Code: "nas"` 时，插件 `vendor` 的 Provider、配置模板和对应的 `Cap.Provider` 均为 `vendor.nas`。Tool 与清单组合共用 Protocol 的编码和操作匹配规则。
+- 业务扩展契约的提供方显式填写 `Cap.Provider`，在 `Input` 和 `Output` 用 `capability.SchemaRef` 声明完整的公开类型引用和版本，例如 `example.org/shop/contract.CreateInput` 和 `v1`。Tool 核对方法签名，宿主在装配时核对跨插件契约。
+- 调整服务声明或处理器后执行 `st manifest generate plugin.json`，再用 `st manifest generate --check plugin.json` 验证。遇到类型不符时修改声明或业务方法，保留生成文件由工具维护。
+
 新建、生成、联调和构建会维护 Go 插件的开发索引。`st local list .` 和 `st local sync . --dry-run` 按工作区索引筛选支持 Local 的 Go 插件。索引缺失或已过期时，按提示重新生成。设置绝对路径 `GOWORK` 可选择其他工作区文件。
 
 ### 3.4 独立文件监听

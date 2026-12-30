@@ -45,7 +45,10 @@ func MethodName(name string) string {
 
 type declaration struct {
 	Name, Method, Provider, Job, Event, Hook, Version string
-	Input, Patch, Payload                             capability.SchemaRef
+	Input, Output, Patch, Payload                     capability.SchemaRef
+	originalProvider                                  string
+	fixedService, extensionService                    bool
+	typeErr                                           error
 }
 
 var fields = map[string]string{
@@ -97,10 +100,14 @@ func declarations(root string, constants map[string]string) (map[string][]declar
 				return true
 			}
 			pkg := selectorPackage(file, sel)
-			if pkg != "github.com/zane-xin/sparq-protocol/plugin" && pkg != "github.com/zane-xin/sparq-protocol/site" {
+			service := serviceDeclaration(pkg, sel.Sel.Name)
+			if !service && pkg != "github.com/zane-xin/sparq-protocol/plugin" && pkg != "github.com/zane-xin/sparq-protocol/site" {
 				return true
 			}
 			field, ok := fields[sel.Sel.Name]
+			if service {
+				field, ok = "Services", true
+			}
 			if !ok {
 				return true
 			}
@@ -119,6 +126,10 @@ func declarations(root string, constants map[string]string) (map[string][]declar
 			for _, entry := range literals {
 				var d declaration
 				mapped := map[string]*string{"Name": &d.Name, "Method": &d.Method, "Provider": &d.Provider, "Job": &d.Job, "Event": &d.Event, "Hook": &d.Hook, "Version": &d.Version}
+				if service {
+					d.Name = sel.Sel.Name
+					mapped = map[string]*string{"Code": &d.Provider}
+				}
 				for _, element := range entry.Elts {
 					kv, ok := element.(*ast.KeyValueExpr)
 					if !ok {
@@ -128,11 +139,16 @@ func declarations(root string, constants map[string]string) (map[string][]declar
 					if !ok {
 						continue
 					}
-					if field == "Hooks" || field == "Events" || field == "HookListeners" || field == "EventListeners" {
+					if field == "Caps" || field == "Hooks" || field == "Events" || field == "HookListeners" || field == "EventListeners" {
 						if ref := d.contractField(key.Name); ref != nil {
 							*ref, err = declaredContract(file, kv.Value, constants)
 							if err != nil {
 								err = fmt.Errorf("%s 的 %s.%s: %w", set.Position(kv.Pos()), field, key.Name, err)
+								// 待所有服务声明收集完毕后再要求静态类型，普通 Cap 允许自行组织参数说明。
+								if field == "Caps" {
+									d.typeErr, err = err, nil
+									continue
+								}
 								return false
 							}
 							continue
@@ -147,6 +163,10 @@ func declarations(root string, constants map[string]string) (map[string][]declar
 						err = fmt.Errorf("%s 无法静态识别 %s.%s", set.Position(kv.Pos()), field, key.Name)
 						return false
 					}
+				}
+				if service {
+					records[field] = append(records[field], d)
+					continue
 				}
 				id := field + "." + d.Name
 				if field == "Caps" {
@@ -419,6 +439,9 @@ func generateRegistry(root, module, code string) (*GoGenerateResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := resolveServiceCaps(code, decls); err != nil {
+		return nil, err
+	}
 	imports := map[string]string{"plugin": "github.com/zane-xin/sparq-protocol/plugin"}
 	var handlers, providers, helpers, beforeCompose, afterCompose strings.Builder
 	var caps []binding
@@ -670,7 +693,12 @@ type generatedProvider struct{id protocol.ProviderID; caps []plugin.Cap}
 func (p generatedProvider) ID()protocol.ProviderID{return p.id}
 func (p generatedProvider) Caps()[]capability.Definition{
  var defs []capability.Definition
- for _,c:=range p.caps{if c.Provider==p.id{defs=append(defs,c.Definition())}}
+ for _,c:=range p.caps{
+`)
+	for _, b := range caps {
+		renderServiceCap(out, b.declaration, "c")
+	}
+	out.WriteString(`if c.Provider==p.id{defs=append(defs,c.Definition())}}
  return defs
 }
 func (p generatedProvider) Handle(ctx context.Context,req sdk.Request)(sdk.Response,error){

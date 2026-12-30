@@ -60,6 +60,9 @@ func staticString(file *ast.File, expr ast.Expr, constants map[string]string) st
 		case "github.com/zane-xin/sparq-protocol/site.DataResolveCapability":
 			return string(site.DataResolveCapability)
 		}
+		if value, ok := serviceNames[pkg+"."+n.Sel.Name]; ok {
+			return value
+		}
 		return constants[pkg+"."+n.Sel.Name]
 	}
 	return ""
@@ -233,7 +236,11 @@ func(p %s) Caps()[]capability.Definition{
  var result []capability.Definition
 `, p.receiver)
 	if len(p.caps) > 0 {
-		out.WriteString(`for _,item:=range pluginmanifest.Caps{if item.Provider==p.ID(){result=append(result,item.Definition())}}
+		out.WriteString("for _,item:=range pluginmanifest.Caps{\n")
+		for _, d := range p.caps {
+			renderServiceCap(&out, d, "item")
+		}
+		out.WriteString(`if item.Provider==p.ID(){result=append(result,item.Definition())}}
 `)
 	}
 	if len(p.directives) > 0 {
@@ -367,6 +374,9 @@ func typeName(file *ast.File, expr ast.Expr) string {
 
 // 标准能力复用 Protocol 的成对类型，不能只因字段恰好相同而接受插件的自定义副本。
 func validateStandardCap(file *ast.File, fn *ast.FuncDecl, d declaration) error {
+	if err := validateServiceTypes(file, fn, d); err != nil {
+		return err
+	}
 	var pkg, input, output string
 	switch d.Name {
 	case schema.CapabilityDesignValidate:
