@@ -210,7 +210,7 @@ func TestAddFrontendToExistingPlugin(t *testing.T) {
 		t.Fatalf("frontend = %q", frontend)
 	}
 	assertFileExists(t, target, filepath.Join("frontend", "package.json"))
-	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.13.0"`)
+	assertFileContains(t, target, filepath.Join("frontend", "package.json"), `"@sparqjs/plugin-sdk": "^0.14.0"`)
 	assertFileExcludes(t, target, "manifest/manifest.go", "Frontend")
 	assertFileContains(t, target, "frontend/manifest.json", "host_api")
 	expected := strings.Replace(original, "//go:embed plugin.json", "//go:embed plugin.json frontend/*.json", 1)

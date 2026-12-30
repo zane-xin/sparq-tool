@@ -6,7 +6,7 @@ go 1.27.0
 
 require github.com/zane-xin/sparq v0.22.0
 require github.com/zane-xin/sparq-protocol v0.22.0
-{{ if .HasHTTP }}require github.com/zane-xin/sparq-platform v0.22.0
+{{ if .HasHTTP }}require github.com/zane-xin/sparq-platform v0.23.0
 {{ end }}
 `
 
